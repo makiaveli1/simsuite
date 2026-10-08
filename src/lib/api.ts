@@ -68,11 +68,13 @@ import type {
   ScanSummary,
   CleanupResult,
   ApplyPlanConflictStatus,
+  ApplyPlanConfirmationTokenReceipt,
   ApplyPlanDryRunActionPreview,
   ApplyPlanDryRunItem,
   ApplyPlanDryRunItemStatus,
   ApplyPlanDryRunPreview,
   ApplyPlanListItem,
+  ApplyPlanOperationPreview,
   ApplyPlanRunLogDetail,
   ApplyPlanRunLogStatus,
   ApplyPlanResultLogStatus,
@@ -95,7 +97,9 @@ import type {
   PersistedApplyPlanResult,
   PersistedApplyPlanRun,
   PersistedApplyPlanSignal,
+  IssueApplyPlanConfirmationTokenRequest,
   PreviewApplyPlanDryRunRequest,
+  PreviewApplyPlanOperationsRequest,
   PreviewApplyPlanValidationRequest,
   RecordApplyPlanRestoreEntryRequest,
   RecordApplyPlanResultLogRequest,
@@ -9013,6 +9017,10 @@ export const api = {
     invoke<ApplyPlanValidationPreview>("preview_apply_plan_validation", { request }),
   previewApplyPlanDryRun: (request: PreviewApplyPlanDryRunRequest) =>
     invoke<ApplyPlanDryRunPreview>("preview_apply_plan_dry_run", { request }),
+  previewApplyPlanOperations: (request: PreviewApplyPlanOperationsRequest) =>
+    invoke<ApplyPlanOperationPreview>("preview_apply_plan_operations", { request }),
+  issueApplyPlanConfirmationToken: (request: IssueApplyPlanConfirmationTokenRequest) =>
+    invoke<ApplyPlanConfirmationTokenReceipt>("issue_apply_plan_confirmation_token", { request }),
   createApplyPlanRunLog: (request: CreateApplyPlanRunLogRequest) =>
     invoke<PersistedApplyPlanRun>("create_apply_plan_run_log", { request }),
   listApplyPlanRunLogs: (request?: ListApplyPlanRunLogsRequest) =>

@@ -13,12 +13,15 @@ import {
 import { api } from "../../lib/api";
 import type {
   ApplyPlanListItem,
+  ApplyPlanConfirmationTokenReceipt,
   ApplyPlanConflictStatus,
   ApplyPlanDryRunActionPreview,
   ApplyPlanDryRunItem,
   ApplyPlanDryRunItemStatus,
   ApplyPlanDryRunPreview,
   ApplyPlanDryRunPreviewStatus,
+  ApplyPlanOperationPreview,
+  ApplyPlanOperationPreviewStatus,
   ApplyPlanRestoreEntryStatus,
   ApplyPlanResultLogStatus,
   ApplyPlanRunLogStatus,
@@ -97,6 +100,12 @@ const PLAN_VALIDATION_LABELS: Record<ApplyPlanValidationPreviewStatus, string> =
 
 const DRY_RUN_PREVIEW_STATUS_LABELS: Record<ApplyPlanDryRunPreviewStatus, string> = {
   not_run: "Not run",
+  blocked: "Blocked",
+  preview_only: "Preview only",
+  error: "Could not preview",
+};
+
+const OPERATION_PREVIEW_STATUS_LABELS: Record<ApplyPlanOperationPreviewStatus, string> = {
   blocked: "Blocked",
   preview_only: "Preview only",
   error: "Could not preview",
@@ -287,6 +296,10 @@ function formatPlanValidationStatus(status: ApplyPlanValidationPreviewStatus): s
 
 function formatDryRunPreviewStatus(status: ApplyPlanDryRunPreviewStatus): string {
   return DRY_RUN_PREVIEW_STATUS_LABELS[status] ?? status.replace(/_/g, " ");
+}
+
+function formatOperationPreviewStatus(status: ApplyPlanOperationPreviewStatus): string {
+  return OPERATION_PREVIEW_STATUS_LABELS[status] ?? status.replace(/_/g, " ");
 }
 
 function formatDryRunItemStatus(status: ApplyPlanDryRunItemStatus): string {
@@ -1037,6 +1050,310 @@ function DryRunPreviewSection({
   );
 }
 
+function OperationPreviewSection({
+  planId,
+  preview,
+  loading,
+  error,
+  onPreview,
+}: {
+  planId: number;
+  preview: ApplyPlanOperationPreview | null;
+  loading: boolean;
+  error: string | null;
+  onPreview: (planId: number) => void;
+}) {
+  const buttonLabel = preview ? "Refresh operation preview" : "Preview operations";
+  const visibleOperations = preview?.operations.slice(0, 8) ?? [];
+  const hiddenOperationCount = Math.max(
+    0,
+    (preview?.operations.length ?? 0) - visibleOperations.length,
+  );
+
+  return (
+    <section className="validation-preview-panel" aria-label="Operation preview">
+      <div className="validation-preview-header">
+        <div>
+          <div className="eyebrow">Operation preview</div>
+          <h4>Exact candidate operations</h4>
+          <p>
+            This preview reduces validation and dry-run evidence to the exact
+            operations a future Apply could attempt, with an immutable set
+            hash. It cannot change files.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="secondary-action"
+          disabled={loading}
+          onClick={() => onPreview(planId)}
+        >
+          {loading ? (
+            <>
+              <LoaderCircle size={16} className="spin" />
+              Checking operation preview
+            </>
+          ) : (
+            <>
+              <ListChecks size={16} />
+              {buttonLabel}
+            </>
+          )}
+        </button>
+      </div>
+
+      <div className="validation-preview-safety-strip">
+        <ShieldCheck size={16} />
+        <strong>No files changed</strong>
+        <span>
+          Apply is not ready yet. Future confirmation blocked. Operation-set
+          hashes bind preview rows only; they never authorize file mutation.
+        </span>
+      </div>
+
+      {!preview && !loading && !error ? (
+        <div className="validation-preview-empty">
+          <Info size={20} />
+          <div>
+            <strong>Preview only</strong>
+            <span>
+              Run an operation preview to see the exact candidate set for this
+              saved draft. No files changed.
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div className="validation-preview-empty" aria-live="polite">
+          <LoaderCircle size={20} className="spin" />
+          <div>
+            <strong>Checking operation preview...</strong>
+            <span>SimSuite is reading saved metadata only. No files changed.</span>
+          </div>
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="staging-result staging-result--warn" role="status">
+          <AlertCircle size={16} />
+          <span>
+            Operation preview could not be loaded: {error}. No files changed.
+          </span>
+        </div>
+      ) : null}
+
+      {preview ? (
+        <div className="validation-preview-results">
+          <div className="validation-preview-status-row">
+            <span className="organize-plan-status-chip">
+              {formatOperationPreviewStatus(preview.status)}
+            </span>
+            <span className="organize-plan-tag organize-plan-tag--blocked">
+              Apply is not ready yet
+            </span>
+            <span className="organize-plan-tag organize-plan-tag--blocked">
+              Future confirmation blocked
+            </span>
+            <span className="organize-plan-status-chip">
+              Checked {formatDateTime(preview.checkedAt)}
+            </span>
+          </div>
+
+          <div className="validation-preview-grid" aria-label="Operation counts">
+            <span>
+              <strong>{preview.summary.candidateOperations}</strong>
+              <small>Candidate operations</small>
+            </span>
+            <span>
+              <strong>{preview.summary.blockedItems}</strong>
+              <small>Blocked items</small>
+            </span>
+            <span>
+              <strong>{preview.summary.backupRequiredItems}</strong>
+              <small>Need backup first</small>
+            </span>
+          </div>
+
+          <p className="validation-preview-note">
+            Operation-set hash{" "}
+            <code>{shortenHash(preview.operationSetHash)}</code> (
+            {preview.operationSetHashAlgorithm},{" "}
+            {preview.operationSetHashVersion}) binds these exact rows. Any
+            change to the plan produces a different hash.
+          </p>
+
+          {visibleOperations.length > 0 ? (
+            <ul className="organize-plan-item-list" aria-label="Candidate operations">
+              {visibleOperations.map((operation) => (
+                <li key={operation.itemId} className="organize-plan-item-card">
+                  <div>
+                    <strong>{operation.fileName}</strong>
+                    <span>
+                      {operation.sourcePath ?? "Unknown source"} →{" "}
+                      {operation.destinationPath ?? "No destination yet"}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {hiddenOperationCount > 0 ? (
+            <p className="validation-preview-note">
+              …and {formatCount(hiddenOperationCount, "more operation")}.
+            </p>
+          ) : null}
+
+          {preview.caveats.length > 0 ? (
+            <ul className="validation-preview-note" aria-label="Operation caveats">
+              {preview.caveats.map((caveat) => (
+                <li key={caveat}>{caveat}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function TokenReceiptSection({
+  planId,
+  receipt,
+  loading,
+  error,
+  onIssue,
+}: {
+  planId: number;
+  receipt: ApplyPlanConfirmationTokenReceipt | null;
+  loading: boolean;
+  error: string | null;
+  onIssue: (planId: number) => void;
+}) {
+  const buttonLabel = receipt ? "Re-issue confirmation token" : "Issue confirmation token";
+
+  return (
+    <section className="validation-preview-panel" aria-label="Confirmation token">
+      <div className="validation-preview-header">
+        <div>
+          <div className="eyebrow">Confirmation token</div>
+          <h4>Single-use binding receipt</h4>
+          <p>
+            Issuing a token binds the current operation-set preview to a stored
+            run record. The token alone unlocks nothing: no executor exists
+            yet.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="secondary-action"
+          disabled={loading}
+          onClick={() => onIssue(planId)}
+        >
+          {loading ? (
+            <>
+              <LoaderCircle size={16} className="spin" />
+              Issuing token
+            </>
+          ) : (
+            <>
+              <ShieldCheck size={16} />
+              {buttonLabel}
+            </>
+          )}
+        </button>
+      </div>
+
+      <div className="validation-preview-safety-strip">
+        <ShieldCheck size={16} />
+        <strong>No files changed</strong>
+        <span>
+          Token issuance writes one draft run record only. No result logs, no
+          restore entries, no backup, no file mutation.
+        </span>
+      </div>
+
+      {!receipt && !loading && !error ? (
+        <div className="validation-preview-empty">
+          <Info size={20} />
+          <div>
+            <strong>Preview only</strong>
+            <span>
+              Issue a token to bind this plan's current operation set. The
+              token expires quickly and works exactly once.
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div className="validation-preview-empty" aria-live="polite">
+          <LoaderCircle size={20} className="spin" />
+          <div>
+            <strong>Issuing token...</strong>
+            <span>SimSuite is writing a draft run record only. No files changed.</span>
+          </div>
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="staging-result staging-result--warn" role="status">
+          <AlertCircle size={16} />
+          <span>
+            Token could not be issued: {error}. No files changed.
+          </span>
+        </div>
+      ) : null}
+
+      {receipt ? (
+        <div className="validation-preview-results">
+          <div className="validation-preview-status-row">
+            <span className="organize-plan-status-chip">
+              {receipt.singleUseState === "unused" ? "Unused" : receipt.singleUseState}
+            </span>
+            <span className="organize-plan-tag organize-plan-tag--blocked">
+              Apply is not ready yet
+            </span>
+            <span className="organize-plan-status-chip">
+              Issued {formatDateTime(receipt.issuedAt)}
+            </span>
+          </div>
+
+          <div className="validation-preview-grid" aria-label="Token binding">
+            <span>
+              <strong>{receipt.allowedOperationCount}</strong>
+              <small>Bound operations</small>
+            </span>
+            <span>
+              <strong>{shortenHash(receipt.planHash)}</strong>
+              <small>Plan hash</small>
+            </span>
+            <span>
+              <strong>{shortenHash(receipt.operationSetHash)}</strong>
+              <small>Operation-set hash</small>
+            </span>
+          </div>
+
+          <p className="validation-preview-note">
+            Run record #{receipt.tokenId} owns this token
+            {receipt.expiresAt ? ` until ${formatDateTime(receipt.expiresAt)}` : ""}.
+            The full token value is never shown: it is a bearer secret, not a
+            display string.
+          </p>
+
+          {receipt.caveats.length > 0 ? (
+            <ul className="validation-preview-note" aria-label="Token caveats">
+              {receipt.caveats.map((caveat) => (
+                <li key={caveat}>{caveat}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function ConfirmationDesignSection({
   plan,
   validationPreview,
@@ -1597,6 +1914,12 @@ function SavedPlanDetails({
   dryRunPreview,
   dryRunLoading,
   dryRunError,
+  operationPreview,
+  operationLoading,
+  operationError,
+  tokenReceipt,
+  tokenLoading,
+  tokenError,
   recoveryRuns,
   selectedRecoveryRunId,
   recoveryResults,
@@ -1607,6 +1930,8 @@ function SavedPlanDetails({
   cancelling,
   onCheckValidation,
   onPreviewDryRun,
+  onPreviewOperations,
+  onIssueToken,
   onSelectRecoveryRun,
   onCancelDraft,
   onConfirmCancel,
@@ -1621,6 +1946,12 @@ function SavedPlanDetails({
   dryRunPreview: ApplyPlanDryRunPreview | null;
   dryRunLoading: boolean;
   dryRunError: string | null;
+  operationPreview: ApplyPlanOperationPreview | null;
+  operationLoading: boolean;
+  operationError: string | null;
+  tokenReceipt: ApplyPlanConfirmationTokenReceipt | null;
+  tokenLoading: boolean;
+  tokenError: string | null;
   recoveryRuns: PersistedApplyPlanRun[];
   selectedRecoveryRunId: number | null;
   recoveryResults: PersistedApplyPlanResult[];
@@ -1631,6 +1962,8 @@ function SavedPlanDetails({
   cancelling: boolean;
   onCheckValidation: (planId: number) => void;
   onPreviewDryRun: (planId: number) => void;
+  onPreviewOperations: (planId: number) => void;
+  onIssueToken: (planId: number) => void;
   onSelectRecoveryRun: (runId: number) => void;
   onCancelDraft: () => void;
   onConfirmCancel: () => void;
@@ -1797,6 +2130,22 @@ function SavedPlanDetails({
         onPreview={onPreviewDryRun}
       />
 
+      <OperationPreviewSection
+        planId={plan.id}
+        preview={operationPreview}
+        loading={operationLoading}
+        error={operationError}
+        onPreview={onPreviewOperations}
+      />
+
+      <TokenReceiptSection
+        planId={plan.id}
+        receipt={tokenReceipt}
+        loading={tokenLoading}
+        error={tokenError}
+        onIssue={onIssueToken}
+      />
+
       <ConfirmationDesignSection
         plan={plan}
         validationPreview={validationPreview}
@@ -1865,6 +2214,14 @@ export function SavedPlansReview({
     useState<ApplyPlanDryRunPreview | null>(null);
   const [dryRunLoading, setDryRunLoading] = useState(false);
   const [dryRunError, setDryRunError] = useState<string | null>(null);
+  const [operationPreview, setOperationPreview] =
+    useState<ApplyPlanOperationPreview | null>(null);
+  const [operationLoading, setOperationLoading] = useState(false);
+  const [operationError, setOperationError] = useState<string | null>(null);
+  const [tokenReceipt, setTokenReceipt] =
+    useState<ApplyPlanConfirmationTokenReceipt | null>(null);
+  const [tokenLoading, setTokenLoading] = useState(false);
+  const [tokenError, setTokenError] = useState<string | null>(null);
   const [recoveryRuns, setRecoveryRuns] = useState<PersistedApplyPlanRun[]>([]);
   const [selectedRecoveryRunId, setSelectedRecoveryRunId] = useState<number | null>(
     null,
@@ -1917,6 +2274,12 @@ export function SavedPlansReview({
       setDryRunPreview(null);
       setDryRunError(null);
       setDryRunLoading(false);
+      setOperationPreview(null);
+      setOperationError(null);
+      setOperationLoading(false);
+      setTokenReceipt(null);
+      setTokenError(null);
+      setTokenLoading(false);
       setRecoveryRuns([]);
       setSelectedRecoveryRunId(null);
       setRecoveryResults([]);
@@ -1937,6 +2300,12 @@ export function SavedPlansReview({
       setDryRunPreview(null);
       setDryRunError(null);
       setDryRunLoading(false);
+      setOperationPreview(null);
+      setOperationError(null);
+      setOperationLoading(false);
+      setTokenReceipt(null);
+      setTokenError(null);
+      setTokenLoading(false);
       setRecoveryRuns([]);
       setSelectedRecoveryRunId(null);
       setRecoveryResults([]);
@@ -2062,6 +2431,43 @@ export function SavedPlansReview({
     } finally {
       if (selectedPlanIdRef.current === planId) {
         setDryRunLoading(false);
+      }
+    }
+  };
+
+  const handlePreviewOperations = async (planId: number) => {
+    setOperationLoading(true);
+    setOperationError(null);
+    setOperationPreview(null);
+    try {
+      const preview = await api.previewApplyPlanOperations({ planId });
+      if (selectedPlanIdRef.current !== planId) return;
+      setOperationPreview(preview);
+    } catch (error) {
+      if (selectedPlanIdRef.current !== planId) return;
+      setOperationPreview(null);
+      setOperationError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (selectedPlanIdRef.current === planId) {
+        setOperationLoading(false);
+      }
+    }
+  };
+
+  const handleIssueToken = async (planId: number) => {
+    setTokenLoading(true);
+    setTokenError(null);
+    try {
+      const receipt = await api.issueApplyPlanConfirmationToken({ planId });
+      if (selectedPlanIdRef.current !== planId) return;
+      setTokenReceipt(receipt);
+    } catch (error) {
+      if (selectedPlanIdRef.current !== planId) return;
+      setTokenReceipt(null);
+      setTokenError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (selectedPlanIdRef.current === planId) {
+        setTokenLoading(false);
       }
     }
   };
@@ -2214,6 +2620,12 @@ export function SavedPlansReview({
               dryRunPreview={dryRunPreview}
               dryRunLoading={dryRunLoading}
               dryRunError={dryRunError}
+              operationPreview={operationPreview}
+              operationLoading={operationLoading}
+              operationError={operationError}
+              tokenReceipt={tokenReceipt}
+              tokenLoading={tokenLoading}
+              tokenError={tokenError}
               recoveryRuns={recoveryRuns}
               selectedRecoveryRunId={selectedRecoveryRunId}
               recoveryResults={recoveryResults}
@@ -2224,6 +2636,8 @@ export function SavedPlansReview({
               cancelling={cancelling}
               onCheckValidation={handleCheckValidation}
               onPreviewDryRun={handlePreviewDryRun}
+              onPreviewOperations={handlePreviewOperations}
+              onIssueToken={handleIssueToken}
               onSelectRecoveryRun={handleSelectRecoveryRun}
               onCancelDraft={() => setConfirmingCancel(true)}
               onConfirmCancel={handleCancelDraft}

@@ -4,7 +4,9 @@ import { api } from "../lib/api";
 import { OrganizeScreen } from "./OrganizeScreen";
 import type {
   ApplyPlanListItem,
+  ApplyPlanConfirmationTokenReceipt,
   ApplyPlanDryRunPreview,
+  ApplyPlanOperationPreview,
   PersistedApplyPlanRestoreEntry,
   PersistedApplyPlanResult,
   PersistedApplyPlanRun,
@@ -24,6 +26,8 @@ vi.mock("../lib/api", () => ({
     getApplyPlan: vi.fn(),
     previewApplyPlanValidation: vi.fn(),
     previewApplyPlanDryRun: vi.fn(),
+    previewApplyPlanOperations: vi.fn(),
+    issueApplyPlanConfirmationToken: vi.fn(),
     createApplyPlanRunLog: vi.fn(),
     listApplyPlanRunLogs: vi.fn(),
     getApplyPlanRunLog: vi.fn(),
@@ -559,6 +563,69 @@ const pendingPlan: StagingPlan = {
       currentRoot: "inbox",
       wouldTouchFiles: false,
     },
+  ],
+};
+
+const operationPreview: ApplyPlanOperationPreview = {
+  planId: 701,
+  status: "preview_only",
+  canProceedToApply: false,
+  canProceedToConfirmation: false,
+  checkedAt: "2026-05-15T11:06:00.000Z",
+  operationSetHash:
+    "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+  operationSetHashAlgorithm: "sha256",
+  operationSetHashVersion: "apply_plan_operation_set_v1",
+  summary: {
+    totalItems: 1,
+    candidateOperations: 1,
+    blockedItems: 0,
+    skippedItems: 0,
+    reviewOnlyItems: 0,
+    conflictItems: 0,
+    backupRequiredItems: 1,
+  },
+  caveats: [
+    "No files changed. This operation-set preview is read-only.",
+    "Apply is not ready yet.",
+  ],
+  operations: [
+    {
+      itemId: 9001,
+      fileId: 101,
+      fileName: "CandidateHair.package",
+      sourcePath:
+        "C:\\Users\\Player\\Documents\\Electronic Arts\\The Sims 4\\Mods\\Loose\\CandidateHair.package",
+      destinationPath:
+        "C:\\Users\\Player\\Documents\\Electronic Arts\\The Sims 4\\Mods\\CAS\\CandidateHair.package",
+      actionPreview: "would_move_later",
+      reasons: ["No current validation blocker was found for this preview item."],
+      requiredBeforeApply: ["Backup required", "Explicit confirmation required"],
+      canApply: false,
+    },
+  ],
+};
+
+const tokenReceipt: ApplyPlanConfirmationTokenReceipt = {
+  token: "aptok_v1_test_secret_value_that_must_never_render",
+  tokenId: 801,
+  planId: 701,
+  planHash:
+    "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+  operationSetHash:
+    "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+  operationSetHashAlgorithm: "sha256",
+  operationSetHashVersion: "apply_plan_operation_set_v1",
+  sourcePlanKind: "backend_generated_sorting_preview",
+  allowedOperationCount: 1,
+  singleUseState: "unused",
+  issuedAt: "2026-05-15T11:07:00.000Z",
+  expiresAt: "2026-05-15T11:22:00.000Z",
+  canProceedToApply: false,
+  canExecute: false,
+  caveats: [
+    "Backend-issued confirmation token V1 created for this operation-set hash.",
+    "Apply executor is still locked; no files changed.",
   ],
 };
 
@@ -1255,4 +1322,55 @@ it("shows an error state when preview generation fails", async () => {
   expect(screen.getByText(/fixture failure/i)).toBeInTheDocument();
 
   expect(api.applyPreviewOrganization).not.toHaveBeenCalled();
+});
+
+it("shows read-only operation preview and token receipt for saved plans", async () => {
+  vi.mocked(api.listSavedApplyPlans).mockResolvedValue([savedPlanSummary]);
+  vi.mocked(api.getApplyPlan).mockResolvedValue(savedPlanDetails);
+  vi.mocked(api.previewApplyPlanOperations).mockResolvedValue(operationPreview);
+  vi.mocked(api.issueApplyPlanConfirmationToken).mockResolvedValue(tokenReceipt);
+  renderOrganize();
+
+  fireEvent.click(screen.getByRole("tab", { name: /Saved plans/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /Review details/i }));
+
+  expect((await screen.findAllByText(/Operation preview/i)).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText(/Confirmation token/i)).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/No files changed/i).length).toBeGreaterThan(0);
+
+  fireEvent.click(screen.getByRole("button", { name: /Preview operations/i }));
+  await waitFor(() => {
+    expect(api.previewApplyPlanOperations).toHaveBeenCalledWith({
+      planId: savedPlanSummary.id,
+    });
+  });
+  expect(await screen.findByText(/Exact candidate operations/i)).toBeInTheDocument();
+  expect(screen.getAllByText(/CandidateHair\.package/i).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Apply is not ready yet/i).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Future confirmation blocked/i).length).toBeGreaterThan(0);
+
+  fireEvent.click(screen.getByRole("button", { name: /Issue confirmation token/i }));
+  await waitFor(() => {
+    expect(api.issueApplyPlanConfirmationToken).toHaveBeenCalledWith({
+      planId: savedPlanSummary.id,
+    });
+  });
+  expect(await screen.findByText(/Single-use binding receipt/i)).toBeInTheDocument();
+  expect(screen.getByText(/Unused/i)).toBeInTheDocument();
+  // The bearer token value itself must never render.
+  expect(document.body.textContent ?? "").not.toContain(
+    "aptok_v1_test_secret_value_that_must_never_render",
+  );
+
+  const bodyText = document.body.textContent ?? "";
+  expect(bodyText).not.toMatch(/ready to apply|safe to move|confirmed safe|approved/i);
+  expect(api.recordApplyPlanResultLog).not.toHaveBeenCalled();
+  expect(api.recordApplyPlanRestoreEntry).not.toHaveBeenCalled();
+  expect(enabledButtonLabels()).not.toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(
+        /apply|restore now|run backup|run restore|move files|clean up|quarantine|delete|fix|auto-sort now|sort automatically|safe to move|safe to delete|ready to apply|proceed to confirmation/i,
+      ),
+    ]),
+  );
 });

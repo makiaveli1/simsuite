@@ -19,7 +19,8 @@ use crate::{
     app_state::AppState,
     command_gate::{assert_command_allowed, CommandCapability},
     core::{
-        apply_plan_dry_run, apply_plan_persistence, apply_plan_results, apply_plan_validation,
+        apply_plan_confirmation_token, apply_plan_dry_run, apply_plan_operation_preview,
+        apply_plan_persistence, apply_plan_results, apply_plan_validation,
         bundle_detector, category_audit, content_versions, creator_audit, downloads_watcher,
         duplicate_detector, install_profile_engine, library_index, move_engine, rule_engine,
         scanner, snapshot_manager, watch_polling,
@@ -28,8 +29,10 @@ use crate::{
     error::AppError,
     models::{
         AppBehaviorSettings, ApplyCategoryAuditResult, ApplyCreatorAuditResult,
-        ApplyGuidedDownloadResult, ApplyPlanDryRunPreview, ApplyPlanListItem,
-        ApplyPlanRunLogDetail, ApplyPlanValidationPreview, ApplyPreviewResult,
+        ApplyGuidedDownloadResult, ApplyPlanConfirmationTokenReceipt,
+        ApplyPlanDryRunPreview, ApplyPlanListItem,
+        ApplyPlanOperationPreview, ApplyPlanRunLogDetail,
+        ApplyPlanValidationPreview, ApplyPreviewResult,
         ApplyReviewPlanActionResult, ApplySpecialReviewFixResult, BatchApplyResult,
         BuildApplyPlanFromStagingPlanRequest, CategoryAuditFile, CategoryAuditQuery,
         CategoryAuditResponse, CleanupResult, CreateApplyPlanRunLogRequest, CreatorAuditFile,
@@ -38,14 +41,16 @@ use crate::{
         DownloadsInboxResponse, DownloadsSelectionResponse, DownloadsWatcherState,
         DownloadsWatcherStatus, DuplicateOverview, DuplicatePair, FileDetail, FolderTreeMetadata,
         GenerateSortingPreviewPlanRequest, GenerateSortingPreviewPlanResult, GuidedInstallPlan,
-        HomeOverview, IgnoreItemsResult, LibraryFacets, LibraryFolderFilesQuery,
+        HomeOverview, IgnoreItemsResult, IssueApplyPlanConfirmationTokenRequest,
+        LibraryFacets, LibraryFolderFilesQuery,
         LibraryListResponse, LibraryPreviewDiagnostics, LibraryQuery, LibrarySettings,
         LibrarySummary, LibraryWatchBulkSaveItemResult, LibraryWatchBulkSaveResult,
         LibraryWatchListResponse, LibraryWatchReviewResponse, LibraryWatchSetupResponse,
         ListApplyPlanRestoreEntriesRequest, ListApplyPlanResultLogsRequest,
         ListApplyPlanRunLogsRequest, ListSavedApplyPlansRequest, OrganizationPreview,
         PersistedApplyPlan, PersistedApplyPlanRestoreEntry, PersistedApplyPlanResult,
-        PersistedApplyPlanRun, PreviewApplyPlanDryRunRequest, PreviewApplyPlanValidationRequest,
+        PersistedApplyPlanRun, PreviewApplyPlanDryRunRequest,
+        PreviewApplyPlanOperationsRequest, PreviewApplyPlanValidationRequest,
         RecordApplyPlanRestoreEntryRequest, RecordApplyPlanResultLogRequest, RejectResult,
         RejectedItem, RestoreSnapshotResult, ReviewPlanAction, ReviewPlanActionKind,
         ReviewQueueItem, RulePreset, SaveApplyPlanFromPreviewSnapshotRequest,
@@ -917,6 +922,47 @@ pub async fn preview_apply_plan_dry_run(
         let settings = database::get_library_settings(&connection).map_err(map_error)?;
         apply_plan_dry_run::preview_apply_plan_dry_run(&connection, &settings, request)
             .map_err(map_error)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn preview_apply_plan_operations(
+    state: State<'_, AppState>,
+    request: PreviewApplyPlanOperationsRequest,
+) -> Result<ApplyPlanOperationPreview, String> {
+    let state = state.inner().clone();
+    run_blocking_command("preview_apply_plan_operations", move || {
+        let connection = state.connection().map_err(map_error)?;
+        let settings = database::get_library_settings(&connection).map_err(map_error)?;
+        apply_plan_operation_preview::preview_apply_plan_operations(&connection, &settings, request)
+            .map_err(map_error)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn issue_apply_plan_confirmation_token(
+    state: State<'_, AppState>,
+    request: IssueApplyPlanConfirmationTokenRequest,
+) -> Result<ApplyPlanConfirmationTokenReceipt, String> {
+    // Draft-level DB write (one draft_log run row owning the token): callable
+    // from current review flows like saved-plan drafts. Writes no result or
+    // restore rows and moves no files.
+    assert_command_allowed(
+        "issue_apply_plan_confirmation_token",
+        CommandCapability::PreviewDraftWrite,
+    )?;
+    let state = state.inner().clone();
+    run_blocking_command("issue_apply_plan_confirmation_token", move || {
+        let connection = state.connection().map_err(map_error)?;
+        let settings = database::get_library_settings(&connection).map_err(map_error)?;
+        apply_plan_confirmation_token::issue_apply_plan_confirmation_token(
+            &connection,
+            &settings,
+            request,
+        )
+        .map_err(map_error)
     })
     .await
 }
@@ -4001,6 +4047,7 @@ mod tests {
             "get_apply_plan",
             "preview_apply_plan_validation",
             "preview_apply_plan_dry_run",
+            "preview_apply_plan_operations",
             "list_apply_plan_run_logs",
             "get_apply_plan_run_log",
             "list_apply_plan_result_logs",
@@ -4013,6 +4060,7 @@ mod tests {
         for command_name in [
             "save_apply_plan_preview",
             "build_apply_plan_from_staging_plan",
+            "issue_apply_plan_confirmation_token",
         ] {
             assert_command_allowed(command_name, CommandCapability::PreviewDraftWrite)
                 .expect("preview/draft DB writes should stay callable");
@@ -4232,5 +4280,65 @@ mod tests {
             .expect_err("credentials blocked");
 
         assert!(error.contains("sign-in details"));
+    }
+
+    #[test]
+    fn operation_preview_and_token_commands_stay_within_review_boundaries() {
+        let raw_source = include_str!("mod.rs");
+        let normalized = raw_source.replace("\r\n", "\n");
+        let source = normalized.as_str();
+        for (command_fn, expected_call) in [
+            (
+                "pub async fn preview_apply_plan_operations",
+                "apply_plan_operation_preview::preview_apply_plan_operations",
+            ),
+            (
+                "pub async fn issue_apply_plan_confirmation_token",
+                "apply_plan_confirmation_token::issue_apply_plan_confirmation_token",
+            ),
+        ] {
+            let start = source
+                .find(command_fn)
+                .unwrap_or_else(|| panic!("{command_fn} should exist"));
+            let tail = &source[start..];
+            // Bound the slice at the next command so audits stay local.
+            let end = tail[1..]
+                .find("#[tauri::command]")
+                .map(|index| index + 1)
+                .unwrap_or(tail.len());
+            let command_source = &tail[..end];
+            assert!(
+                command_source.contains(expected_call),
+                "{command_fn} must delegate to its reviewed core module"
+            );
+            for forbidden in [
+                "commit_staging_area(",
+                "commit_all_staging_areas(",
+                "cleanup_staging_areas(",
+                "apply_preview_moves_for_files",
+                "restore_snapshot(",
+                "record_apply_plan_result_log(",
+                "record_apply_plan_restore_entry(",
+            ] {
+                assert!(
+                    !command_source.contains(forbidden),
+                    "{command_fn} must not call {forbidden}"
+                );
+            }
+        }
+        // Token issuance is the single allowed draft write here: one draft_log
+        // run row owning the token, never result or restore rows.
+        let token_start = source
+            .find("pub async fn issue_apply_plan_confirmation_token")
+            .expect("token command should exist");
+        let token_tail = &source[token_start..];
+        let token_end = token_tail[1..]
+            .find("#[tauri::command]")
+            .map(|index| index + 1)
+            .unwrap_or(token_tail.len());
+        assert!(
+            token_tail[..token_end].contains("CommandCapability::PreviewDraftWrite"),
+            "token issuance must stay gated as a preview/draft write"
+        );
     }
 }
