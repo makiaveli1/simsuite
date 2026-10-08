@@ -539,6 +539,13 @@ function ValidationItemCard({
         </div>
       </div>
 
+      {item.requiredNextSteps.length > 0 ? (
+        <p className="validation-preview-note validation-item-next-step">
+          <strong>Next step</strong>
+          <span>{item.requiredNextSteps[0]}</span>
+        </p>
+      ) : null}
+
       <div className="validation-preview-reasons">
         <div>
           <h5>Reasons</h5>
@@ -770,6 +777,13 @@ function DryRunItemCard({ item }: { item: ApplyPlanDryRunItem }) {
           </code>
         </div>
       </div>
+
+      {item.requiredBeforeApply.length > 0 ? (
+        <p className="validation-preview-note validation-item-next-step">
+          <strong>Next step</strong>
+          <span>{item.requiredBeforeApply[0]}</span>
+        </p>
+      ) : null}
 
       <div className="validation-preview-reasons">
         <div>
@@ -1193,6 +1207,11 @@ function OperationPreviewSection({
                       {operation.sourcePath ?? "Unknown source"} →{" "}
                       {operation.destinationPath ?? "No destination yet"}
                     </span>
+                    {operation.requiredBeforeApply.length > 0 ? (
+                      <small className="validation-item-next-step">
+                        Next step: {operation.requiredBeforeApply[0]}
+                      </small>
+                    ) : null}
                   </div>
                 </li>
               ))}

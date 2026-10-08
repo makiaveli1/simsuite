@@ -967,8 +967,12 @@ it("shows validation preview details through the backend-owned preview API", asy
   expect(screen.getByText(/No files changed. This validation preview is read-only./i)).toBeInTheDocument();
   expect(screen.getByText(/Backup\/restore is required/i)).toBeInTheDocument();
   expect(screen.getByText(/A file already exists at the suggested destination/i)).toBeInTheDocument();
-  expect(screen.getByText(/Review this item manually before future validation/i)).toBeInTheDocument();
+  expect(screen.getAllByText(/Review this item manually before future validation/i).length).toBeGreaterThan(0);
   expect(screen.getByText(/Backup required/i)).toBeInTheDocument();
+  // UX plan U1: every item status chip carries its next action inline, so no
+  // status is ever a dead end.
+  expect(screen.getAllByText(/^Next step$/i).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Choose a different destination in a future review step/i).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/No files changed/i).length).toBeGreaterThan(0);
   expect(screen.queryByText(/Ready to apply/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/Can apply/i)).not.toBeInTheDocument();
@@ -1108,6 +1112,10 @@ it("shows read-only dry-run preview classifications for saved plans", async () =
   expect(screen.getAllByText(/Would be skipped/i).length).toBeGreaterThan(0);
   expect(screen.getByText(/Would be considered only after future safety gates/i)).toBeInTheDocument();
   expect(screen.getAllByText(/Still required before any future Apply/i).length).toBeGreaterThan(0);
+  // UX plan U1: dry-run item chips also carry their first required action
+  // inline, so classifications are never dead ends.
+  expect(screen.getAllByText(/^Next step$/i).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Validation proof required/i).length).toBeGreaterThan(0);
   expect(screen.getByText(/canProceedToApply=false/i)).toBeInTheDocument();
   expect(screen.getByText(/canProceedToConfirmation=false/i)).toBeInTheDocument();
   expect(screen.getAllByText(/canApply=false/i).length).toBeGreaterThan(0);
@@ -1348,6 +1356,8 @@ it("shows read-only operation preview and token receipt for saved plans", async 
   expect(screen.getAllByText(/CandidateHair\.package/i).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/Apply is not ready yet/i).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/Future confirmation blocked/i).length).toBeGreaterThan(0);
+  // UX plan U1: operation rows carry their first required action inline too.
+  expect(screen.getAllByText(/Next step: Backup required/i).length).toBeGreaterThan(0);
 
   fireEvent.click(screen.getByRole("button", { name: /Issue confirmation token/i }));
   await waitFor(() => {

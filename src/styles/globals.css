@@ -7532,6 +7532,30 @@ h2,
   line-height: 1.42;
 }
 
+.validation-item-next-step {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  border-left: 2px solid color-mix(in srgb, var(--accent-line) 62%, transparent);
+  padding-left: 0.5rem;
+}
+
+.validation-item-next-step strong {
+  flex: none;
+  color: var(--text);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.organize-plan-item-card .validation-item-next-step {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.74rem;
+}
+
 .downloads-shell {
   grid-template-rows: auto auto minmax(0, 1fr);
   min-height: 0;
