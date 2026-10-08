@@ -26,6 +26,17 @@ Implemented modules:
 - `library_index`
 - `move_engine`
 - `snapshot_manager`
+- `canonical_paths` — central fail-closed path/root proof for destinations
+  and sources (traversal, encoded traversal, shape, cross-root, symlink and
+  link policy, no-follow freeness, plan-hash-bound evidence)
+- `game_adapter` — minimal multi-game seam (Sims 4 production-only; Sims 3/2
+  read-only scaffolding) with platform-isolated default root discovery
+- `apply_plan_operation_preview` — read-only exact candidate operations with
+  an immutable operation-set hash
+- `apply_plan_confirmation_token` — run-backed single-use token issuance
+  (CSPRNG, 15-minute expiry); no command consumes tokens yet
+- `apply_plan_fixture_executor` — fixture-only token-gated executor with
+  backup-first verified moves, recovery proof, and a hidden real-folder proof
 
 Planned placeholders still present:
 
@@ -38,12 +49,25 @@ The current Organize/ApplyPlan flow is intentionally bounded to preview and revi
 1. scanner
 2. parser
 3. rule engine
-4. validation preview
+4. validation preview (now on the central canonical service, including source
+   proof with `UnsafeSource` / `MissingSourceRoot` states)
 5. dry-run preview
 6. saved-plan review / disabled confirmation design
 7. immutable plan hash / provenance check
+8. operation-set preview with immutable set hash (read-only)
+9. run-backed confirmation token issuance (single-use run ownership, expiry;
+   unlocks nothing yet)
+10. fixture-only token-gated executor proof with backup-first verified moves
+    and execute-lose-restore recovery proof (temporary fixtures only, plus a
+    double-gated hidden real-folder proof)
 
-The current externally callable flow stops there. User approval does not unlock a move engine path today, and snapshot restore is not externally available from current UI flows. Legacy file-changing Tauri commands are gated fail-closed until a future executor has plan hashes, confirmation tokens, fresh validation, backup/restore material, and backend-derived result logs.
+The current externally callable flow stops at review surfaces for 1–9:
+Organize Saved Plans now shows operation previews and token receipts with
+locked-Apply copy. User approval does not unlock a move engine path today, no
+command consumes tokens, and snapshot restore is not externally available from
+current UI flows. Legacy file-changing Tauri commands are gated fail-closed
+until a future executor has plan hashes, confirmation tokens, fresh validation,
+backup/restore material, and backend-derived result logs.
 
 ## Current UI scope
 
@@ -65,6 +89,30 @@ Not yet implemented:
 - Patch Recovery
 - Tools
 
+## Current engineering note (Oct 2026 — safety pipeline slices on a feature branch)
+
+The preview-to-token pipeline now exists behind reviewed, tested code on
+`feature/apply-safety-pipeline-v1` (unpushed), still with no file-changing
+Apply path:
+
+- `canonical_paths` owns destination and source proof; validation, dry-run,
+  and the frontend mock/type/labels understand the new `UnsafeSource` and
+  `MissingSourceRoot` states.
+- `apply_plan_operation_preview` reduces validation plus dry-run output to a
+  hashed candidate set; `apply_plan_confirmation_token` issues CSPRNG,
+  expiring, single-use run-backed tokens.
+- `apply_plan_fixture_executor` proves token-gated backup-first moves plus
+  execute-lose-restore recovery on fixtures, with a double-gated hidden
+  real-folder proof.
+- `preview_apply_plan_operations` and `issue_apply_plan_confirmation_token`
+  are registered Tauri commands (read-only and draft-gated); Organize Saved
+  Plans renders both with locked-Apply copy and never shows bearer tokens.
+- `game_adapter` holds the multi-game seam with Sims 4 as the only
+  production game.
+
+Link policy note: symlinked directories fail validation, linked mod files do
+not, and cloud placeholder reparse points are deliberately not treated as
+links so OneDrive libraries keep validating.
 
 ## Current engineering note (May 28, 2026 — Phase 0 Home clarity baseline)
 

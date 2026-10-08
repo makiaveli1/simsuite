@@ -1,12 +1,18 @@
 # SimSuite implementation status
 
-Last updated: 2026-05-28
+Last updated: 2026-10-08 (feature branch `feature/apply-safety-pipeline-v1`, unpushed)
 
 ## Current product state
 
 SimSuite is in a **review, preview, validation, and dry-run** phase. The app has substantial scanning, indexing, inspection, duplicate review, Downloads/Inbox, Updates, Creator/Category Audit, and Organize draft-plan infrastructure.
 
 The product is **not** ready to execute real user-file Apply or Restore operations. That boundary is intentional.
+
+The feature branch adds the preview-to-token safety pipeline behind reviewed,
+tested code with no file-changing path: canonical validation, operation-set
+preview, run-backed confirmation tokens, a fixture-only token-gated executor
+with recovery proofs, the two Tauri commands that expose previews and token
+issuance, and Saved Plans review UI for both. See `docs/ARCHITECTURE.md`.
 
 ## Implemented
 
@@ -29,6 +35,11 @@ The product is **not** ready to execute real user-file Apply or Restore operatio
 - Backend Command Gating V1 for externally callable legacy file-changing commands and client-forged ApplyPlan run/result/restore writes.
 - Plan Hash / Provenance V1 for newly saved ApplyPlans: backend-computed SHA-256 preview identity, immutable provenance storage, and validation mismatch blocking.
 - Phase 0 Home clarity baseline: first-run journey cards (`Scan Library` -> `Review Inbox` -> `Check Duplicates` -> `Review Updates` -> `Create Organization Preview`), a Home safety/status panel, consistent evidence labels, and explicit locked-action copy (`No files changed`, `Preview only`, `Apply not ready yet`, `Restore not ready yet`).
+- Central canonical path service: destination and source proof with traversal, encoded-traversal, shape, cross-root, link, and no-follow freeness checks; plan-hash-bound destination evidence; `UnsafeSource` / `MissingSourceRoot` states across validation, dry-run, types, and UI labels.
+- Read-only operation-set preview with immutable set hash, exposed as a Tauri command and a Saved Plans review section.
+- Run-backed confirmation token issuance (CSPRNG, 15-minute expiry, single-use run ownership), exposed as a draft-gated Tauri command and a Saved Plans receipt section that never shows bearer token values.
+- Fixture-only token-gated executor with backup-first verified moves, execute-lose-restore recovery proof, and a double-gated hidden real-folder proof; single-use enforced by run result ownership.
+- Minimal multi-game adapter seam (Sims 4 production-only; Sims 3/2 read-only scaffolding) with platform-isolated default root discovery.
 
 ## Still blocked
 
@@ -89,16 +100,15 @@ npm run desktop:smoke:fixtures
 
 ## Recommended next sprint
 
-Build **Canonical Destination Validation V1** before any executor work:
-
-- canonicalize source and destination paths at validation time;
-- prove every destination remains under the configured Mods/Tray root after normalization and symlink/parent-component checks where supported;
-- reject cross-root, missing-root, parent-directory, empty, duplicate, case-conflict, and existing-destination hazards;
-- bind the canonical validation result to the existing Plan Hash / Provenance V1 identity before any future confirmation token work;
-- keep Backend Command Gating V1 in place: legacy file-changing commands and client-forged result/restore writes must keep failing closed;
-- keep Apply, Restore, backup execution, result logs, restore logs, delete, quarantine, replace, and cleanup unavailable.
-
-After that, move to a hidden fixture-only executor prototype.
+Canonical Destination Validation V1 is implemented and wired into validation
+preview on the feature branch, including source proof and link/shape policy.
+The remaining mandatory step before any real Apply executor is the **narrow
+move-only Apply V1 exposure design**: exact eligible move list, explicit user
+confirmation, short-lived backend-issued token consumption, copy-backup-first
+execution, backend-observed per-file result logs, and one-run-scoped Restore —
+with delete, quarantine, replace, auto-update, and AI file decisions staying
+out. That design needs explicit review before any code, as does PR29's
+real-move executor spike.
 
 ## Recent backend safety gate
 
