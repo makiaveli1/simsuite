@@ -4,7 +4,7 @@ use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{
-    core::{apply_plan_persistence, apply_plan_provenance},
+    core::{apply_plan_persistence, apply_plan_provenance, canonical_paths},
     error::{AppError, AppResult},
     models::{
         ApplyPlanConflictStatus, ApplyPlanValidationItem, ApplyPlanValidationPreview,
@@ -67,6 +67,7 @@ pub fn preview_apply_plan_validation(
             settings,
             item,
             destination_conflicts.get(&item.id).cloned(),
+            plan.plan_hash.as_deref(),
         )?);
     }
 
@@ -102,6 +103,7 @@ fn validate_item(
     settings: &LibrarySettings,
     item: &PersistedApplyPlanItem,
     destination_conflict: Option<ApplyPlanConflictStatus>,
+    plan_hash: Option<&str>,
 ) -> AppResult<ApplyPlanValidationItem> {
     let mut reasons = Vec::new();
     let mut required_next_steps = Vec::new();
@@ -190,6 +192,7 @@ fn validate_item(
             connection,
             settings,
             item,
+            plan_hash,
             &mut reasons,
             &mut required_next_steps,
         )?
@@ -220,6 +223,7 @@ fn validate_item_paths(
     connection: &Connection,
     settings: &LibrarySettings,
     item: &PersistedApplyPlanItem,
+    plan_hash: Option<&str>,
     reasons: &mut Vec<String>,
     required_next_steps: &mut Vec<String>,
 ) -> AppResult<(ApplyPlanValidationStatus, ApplyPlanConflictStatus)> {
@@ -234,7 +238,9 @@ fn validate_item_paths(
         ));
     };
 
-    if normalized_path_key(&current_file.path) != normalized_path_key(&item.current_path) {
+    if canonical_paths::canonical_key_for_compare(&current_file.path)
+        != canonical_paths::canonical_key_for_compare(&item.current_path)
+    {
         reasons.push("Saved source path no longer matches the current Library index.".to_owned());
         required_next_steps
             .push("Review the current Library location before future validation.".to_owned());
@@ -308,26 +314,108 @@ fn validate_item_paths(
         ));
     };
 
-    if contains_parent_dir_component(destination_path)
-        || !path_is_under_root(destination_path, destination_root)
-    {
-        reasons.push(
-            "Destination path cannot be proven under the configured Mods/Tray root.".to_owned(),
-        );
-        required_next_steps.push("Regenerate the preview with a safe destination path.".to_owned());
-        return Ok((
-            ApplyPlanValidationStatus::UnsafeDestination,
-            ApplyPlanConflictStatus::Unsupported,
-        ));
+    // Central source proof runs after both roots resolve: plan-construction
+    // problems (missing roots) report before filesystem truth does. The saved
+    // source must still live under its configured root, with no linked
+    // directories or hostile shapes.
+    match canonical_paths::validate_source_path(
+        &current_file.path,
+        configured_root(settings, &current_file.source_location),
+    ) {
+        Ok(_) => {}
+        Err(canonical_paths::CanonicalRejectReason::MissingRoot) => {
+            reasons.push(format!(
+                "Source root `{}` is not configured.",
+                current_file.source_location
+            ));
+            required_next_steps
+                .push("Configure the source root before future validation.".to_owned());
+            return Ok((
+                ApplyPlanValidationStatus::MissingSourceRoot,
+                ApplyPlanConflictStatus::Unsupported,
+            ));
+        }
+        Err(
+            canonical_paths::CanonicalRejectReason::EmptyPath
+            | canonical_paths::CanonicalRejectReason::MissingSource,
+        ) => {
+            reasons.push("The indexed source file was not found on disk.".to_owned());
+            required_next_steps
+                .push("Rescan or regenerate the preview from current Library data.".to_owned());
+            return Ok((
+                ApplyPlanValidationStatus::MissingSource,
+                ApplyPlanConflictStatus::SourceMissing,
+            ));
+        }
+        Err(canonical_paths::CanonicalRejectReason::NotUnderRoot) => {
+            reasons.push(
+                "Source path cannot be proven under the configured Library root.".to_owned(),
+            );
+            required_next_steps.push(
+                "Rescan from the configured Library root before future validation.".to_owned(),
+            );
+            return Ok((
+                ApplyPlanValidationStatus::UnsafeSource,
+                ApplyPlanConflictStatus::Unsupported,
+            ));
+        }
+        Err(canonical_paths::CanonicalRejectReason::SymlinkEscape) => {
+            reasons.push(
+                "Source path passes through a linked folder, which is unsupported for future Apply validation."
+                    .to_owned(),
+            );
+            required_next_steps.push(
+                "Regenerate the preview from a direct file path under a configured root.".to_owned(),
+            );
+            return Ok((
+                ApplyPlanValidationStatus::UnsafeSource,
+                ApplyPlanConflictStatus::Unsupported,
+            ));
+        }
+        Err(canonical_paths::CanonicalRejectReason::RootIsSymlink) => {
+            reasons.push(
+                "Configured source root is itself a link; only direct roots are supported."
+                    .to_owned(),
+            );
+            required_next_steps.push(
+                "Configure a direct Library root before future validation.".to_owned(),
+            );
+            return Ok((
+                ApplyPlanValidationStatus::UnsafeSource,
+                ApplyPlanConflictStatus::Unsupported,
+            ));
+        }
+        Err(canonical_paths::CanonicalRejectReason::UnsupportedShape) => {
+            reasons.push(
+                "Source path has an unsupported shape for future Apply validation.".to_owned(),
+            );
+            required_next_steps
+                .push("Regenerate the preview from current Library data.".to_owned());
+            return Ok((
+                ApplyPlanValidationStatus::UnsafeSource,
+                ApplyPlanConflictStatus::Unsupported,
+            ));
+        }
+        Err(_) => {
+            reasons.push(
+                "Source safety could not be proven against the configured root.".to_owned(),
+            );
+            required_next_steps
+                .push("Review source and root permissions before future validation.".to_owned());
+            return Ok((
+                ApplyPlanValidationStatus::Error,
+                ApplyPlanConflictStatus::PermissionUnknown,
+            ));
+        }
     }
 
-    if !current_file
-        .source_location
-        .eq_ignore_ascii_case(destination_root_name)
-        || (!item.current_root.eq_ignore_ascii_case("unknown")
-            && !item
-                .current_root
-                .eq_ignore_ascii_case(destination_root_name))
+    // Model-level root rule (preserved): a known saved current root must match
+    // the destination root. The filesystem proof below re-checks the indexed
+    // source location as a backstop.
+    if !item.current_root.eq_ignore_ascii_case("unknown")
+        && !item
+            .current_root
+            .eq_ignore_ascii_case(destination_root_name)
     {
         reasons.push("Cross-root movement is not supported by the validation preview.".to_owned());
         required_next_steps
@@ -338,18 +426,20 @@ fn validate_item_paths(
         ));
     }
 
-    match read_only_path_exists(destination_path) {
-        Ok(true) => {
-            reasons
-                .push("A file or folder already exists at the saved destination path.".to_owned());
-            required_next_steps
-                .push("Resolve the destination conflict before future validation.".to_owned());
-            Ok((
-                ApplyPlanValidationStatus::DestinationExists,
-                ApplyPlanConflictStatus::DestinationExists,
-            ))
-        }
-        Ok(false) => {
+    // Central canonical destination validation owns traversal, encoded
+    // traversal, root, cross-root, symlink-escape, and existing-destination
+    // checks. Evidence is bound to the saved plan hash so future confirmation
+    // work can reject stale validation. Statuses and user-facing copy stay
+    // identical to the previous inline checks.
+    match canonical_paths::validate_destination(
+        destination_path,
+        Some(destination_root),
+        current_file.source_location.as_str(),
+        destination_root_name,
+        plan_hash,
+    ) {
+        Ok(evidence) => {
+            debug_assert!(evidence.bound_to(plan_hash));
             reasons
                 .push("No current validation blocker was found for this preview item.".to_owned());
             required_next_steps.push(
@@ -361,16 +451,44 @@ fn validate_item_paths(
                 ApplyPlanConflictStatus::None,
             ))
         }
-        Err(message) => {
-            reasons.push(format!(
-                "Destination conflict could not be checked: {message}"
-            ));
-            required_next_steps
-                .push("Review destination permissions before future validation.".to_owned());
-            Ok((
-                ApplyPlanValidationStatus::Error,
-                ApplyPlanConflictStatus::PermissionUnknown,
-            ))
+        Err(reason) => {
+            let (status, conflict, message, next_step) = match reason {
+                canonical_paths::CanonicalRejectReason::CrossRoot => (
+                    ApplyPlanValidationStatus::UnsupportedCrossRoot,
+                    ApplyPlanConflictStatus::CrossRootBlocked,
+                    "Cross-root movement is not supported by the validation preview.",
+                    "Keep future validation within one configured Library root.",
+                ),
+                canonical_paths::CanonicalRejectReason::ExistingDestination => (
+                    ApplyPlanValidationStatus::DestinationExists,
+                    ApplyPlanConflictStatus::DestinationExists,
+                    "A file or folder already exists at the saved destination path.",
+                    "Resolve the destination conflict before future validation.",
+                ),
+                canonical_paths::CanonicalRejectReason::SymlinkEscape => (
+                    ApplyPlanValidationStatus::UnsafeDestination,
+                    ApplyPlanConflictStatus::Unsupported,
+                    "Destination resolves outside the configured root through a link or junction.",
+                    "Regenerate the preview with a safe destination path.",
+                ),
+                canonical_paths::CanonicalRejectReason::UnresolvableAncestor
+                | canonical_paths::CanonicalRejectReason::InvalidRoot
+                | canonical_paths::CanonicalRejectReason::MissingRoot => (
+                    ApplyPlanValidationStatus::Error,
+                    ApplyPlanConflictStatus::PermissionUnknown,
+                    "Destination safety could not be proven against the configured root.",
+                    "Review destination and root permissions before future validation.",
+                ),
+                _ => (
+                    ApplyPlanValidationStatus::UnsafeDestination,
+                    ApplyPlanConflictStatus::Unsupported,
+                    "Destination path cannot be proven under the configured Mods/Tray root.",
+                    "Regenerate the preview with a safe destination path.",
+                ),
+            };
+            reasons.push(message.to_owned());
+            required_next_steps.push(next_step.to_owned());
+            Ok((status, conflict))
         }
     }
 }
@@ -395,7 +513,7 @@ fn detect_destination_conflicts(
         else {
             continue;
         };
-        let canonical = normalized_path_key(destination_path);
+        let canonical = canonical_paths::canonical_key_for_compare(destination_path);
         by_canonical
             .entry(canonical)
             .or_default()
@@ -548,27 +666,9 @@ fn configured_root<'a>(settings: &'a LibrarySettings, root_name: &str) -> Option
     }
 }
 
-fn contains_parent_dir_component(path: &str) -> bool {
-    path.replace('\\', "/")
-        .split('/')
-        .any(|component| component == "..")
-}
-
-fn path_is_under_root(path: &str, root: &str) -> bool {
-    if contains_parent_dir_component(path) || contains_parent_dir_component(root) {
-        return false;
-    }
-    let path = normalized_path_key(path);
-    let root = normalized_path_key(root);
-    path == root || path.starts_with(&format!("{root}/"))
-}
-
-fn normalized_path_key(path: &str) -> String {
-    path.trim()
-        .replace('\\', "/")
-        .trim_end_matches('/')
-        .to_ascii_lowercase()
-}
+// Path comparison is owned by the central canonical service
+// (`canonical_paths::canonical_key_for_compare`); the previous local string
+// helpers were removed when validation was wired onto it.
 
 fn read_only_path_exists(path: &str) -> Result<bool, String> {
     Path::new(path)
@@ -895,7 +995,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_style_parent_destination_is_rejected_before_prefix_match() {
+    fn parent_destination_is_rejected_before_prefix_match() {
         let temp = tempdir().expect("tempdir");
         let mods_root = temp.path().join("Mods");
         let source_path = mods_root.join("hair.package");
@@ -904,19 +1004,24 @@ mod tests {
 
         let mut connection = memory_connection();
         insert_file(&connection, 21, &path_string(&source_path), "mods");
+        // Traversal destination under the REAL configured root: the source
+        // proof passes, so the rejection must come from the destination gate.
+        // Forward slashes exercise the same `..` component detection.
+        let traversal_destination =
+            format!("{}/../Elsewhere/hair.package", path_string(&mods_root));
         let plan_id = save_plan(
             &mut connection,
             vec![candidate_item(
                 Some(21),
                 path_string(&source_path),
-                Some("C:\\Sims\\Mods\\..\\Elsewhere\\hair.package".to_owned()),
+                Some(traversal_destination),
             )],
         );
 
         let preview = preview_apply_plan_validation(
             &connection,
             &LibrarySettings {
-                mods_path: Some("C:\\Sims\\Mods".to_owned()),
+                mods_path: Some(path_string(&mods_root)),
                 ..Default::default()
             },
             PreviewApplyPlanValidationRequest { plan_id },
@@ -1237,6 +1342,89 @@ mod tests {
         assert_eq!(
             preview.items[0].validation_status,
             ApplyPlanValidationStatus::UnsafeDestination
+        );
+    }
+
+    #[test]
+    fn source_outside_configured_root_returns_unsafe_source() {
+        let temp = tempdir().expect("tempdir");
+        let mods_root = temp.path().join("Mods");
+        let elsewhere_root = temp.path().join("Elsewhere");
+        let source_path = elsewhere_root.join("stray.package");
+        // Both the stray source folder and the configured root must exist:
+        // the proof distinguishes "outside" from "missing".
+        fs::create_dir_all(&mods_root).expect("configured root");
+        fs::create_dir_all(source_path.parent().unwrap()).expect("source parent");
+        fs::write(&source_path, b"package").expect("source file");
+
+        let mut connection = memory_connection();
+        insert_file(&connection, 6, &path_string(&source_path), "mods");
+        let plan_id = save_plan(
+            &mut connection,
+            vec![candidate_item(
+                Some(6),
+                path_string(&source_path),
+                Some(path_string(&mods_root.join("CAS").join("stray.package"))),
+            )],
+        );
+
+        let preview = preview_apply_plan_validation(
+            &connection,
+            &LibrarySettings {
+                mods_path: Some(path_string(&mods_root)),
+                ..Default::default()
+            },
+            PreviewApplyPlanValidationRequest { plan_id },
+        )
+        .expect("preview");
+
+        assert_eq!(
+            preview.items[0].validation_status,
+            ApplyPlanValidationStatus::UnsafeSource
+        );
+        assert_eq!(
+            preview.items[0].conflict_status,
+            ApplyPlanConflictStatus::Unsupported
+        );
+    }
+
+    #[test]
+    fn unconfigured_source_root_returns_missing_source_root() {
+        let temp = tempdir().expect("tempdir");
+        let mods_root = temp.path().join("Mods");
+        let downloads_root = temp.path().join("Downloads");
+        let source_path = downloads_root.join("fresh.package");
+        fs::create_dir_all(source_path.parent().unwrap()).expect("source parent");
+        fs::write(&source_path, b"package").expect("source file");
+
+        let mut connection = memory_connection();
+        insert_file(&connection, 6, &path_string(&source_path), "downloads");
+        let plan_id = save_plan(
+            &mut connection,
+            vec![candidate_item(
+                Some(6),
+                path_string(&source_path),
+                Some(path_string(&mods_root.join("CAS").join("fresh.package"))),
+            )],
+        );
+
+        let preview = preview_apply_plan_validation(
+            &connection,
+            &LibrarySettings {
+                mods_path: Some(path_string(&mods_root)),
+                ..Default::default()
+            },
+            PreviewApplyPlanValidationRequest { plan_id },
+        )
+        .expect("preview");
+
+        assert_eq!(
+            preview.items[0].validation_status,
+            ApplyPlanValidationStatus::MissingSourceRoot
+        );
+        assert_eq!(
+            preview.items[0].conflict_status,
+            ApplyPlanConflictStatus::Unsupported
         );
     }
 

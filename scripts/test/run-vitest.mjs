@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -8,8 +6,16 @@ import path from "node:path";
 const DEFAULT_BATCH_SIZE = 3;
 const TEST_FILE_PATTERN = /\.test\.(ts|tsx)$/;
 
-function executableForNpx(platform = process.platform) {
-  return platform === "win32" ? "npx.cmd" : "npx";
+// Node >= 18.20/20.12 refuses to spawn `.cmd` shims without a shell (CVE-2024-27980
+// hardening), so `npx.cmd` fails with EINVAL on Windows. Run vitest's own entry
+// script through the current Node executable instead: the same result on every
+// platform, no shell interpolation, and no npx resolution overhead.
+export function resolveVitestEntry({ root = process.cwd() } = {}) {
+  return path.join(root, "node_modules", "vitest", "vitest.mjs");
+}
+
+function vitestCommandArgs(root, extraArgs) {
+  return [resolveVitestEntry({ root }), "run", ...extraArgs];
 }
 
 function normalizePathForVitest(filePath) {
@@ -60,13 +66,13 @@ export function shouldRunVitestInBatches({ passthroughArgs, env = process.env } 
 export function buildVitestInvocation({
   argv = process.argv,
   env = process.env,
-  platform = process.platform,
+  root = process.cwd(),
 } = {}) {
   const passthroughArgs = argv.slice(2);
 
   return {
-    command: executableForNpx(platform),
-    args: ["vitest", "run", ...passthroughArgs],
+    command: process.execPath,
+    args: vitestCommandArgs(root, passthroughArgs),
     env: {
       ...env,
       NODE_ENV: "test",
@@ -107,7 +113,10 @@ export function run(argv = process.argv) {
   for (const [index, batch] of batches.entries()) {
     console.log(`\n[run-vitest] batch ${index + 1}/${batches.length}: ${batch.join(" ")}`);
     const batchPool = invocation.env.SIMSUITE_VITEST_BATCH_POOL ?? "forks";
-    const status = runVitest(invocation, ["vitest", "run", "--pool", batchPool, ...batch]);
+    const status = runVitest(
+      invocation,
+      vitestCommandArgs(process.cwd(), ["--pool", batchPool, ...batch]),
+    );
     if (status !== 0) {
       return status;
     }

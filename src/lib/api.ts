@@ -1083,11 +1083,19 @@ const mockDryRunClassification = (
       };
     case "missing_source":
     case "stale_source":
+    case "missing_source_root":
       return {
         dryRunStatus: "would_skip",
         actionPreview: "would_skip",
         reason:
           "The saved source evidence is missing or stale, so dry-run would skip this item.",
+      };
+    case "unsafe_source":
+      return {
+        dryRunStatus: "would_require_review",
+        actionPreview: "would_skip",
+        reason:
+          "Source safety evidence requires manual review before this item can be discussed for future Apply.",
       };
     case "missing_destination_root":
     case "unsafe_destination":

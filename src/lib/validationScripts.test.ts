@@ -5,15 +5,23 @@ import { buildVitestInvocation, chunkTestFiles, shouldRunVitestInBatches } from 
 import { buildRustTestInvocation } from "../../scripts/test/run-rust-tests.mjs";
 
 describe("validation script wrappers", () => {
-  it("forces Vitest to run with NODE_ENV=test while preserving caller arguments", () => {
+  it("runs vitest through the current Node executable so Windows never spawns a .cmd shim", () => {
     const invocation = buildVitestInvocation({
       argv: ["node", "scripts/test/run-vitest.mjs", "src/trustBoundaryCopy.test.ts", "--runInBand"],
       env: { NODE_ENV: "production", SIMSUITE_FLAG: "kept" },
-      platform: "linux",
     });
 
-    expect(invocation.command).toBe("npx");
-    expect(invocation.args).toEqual(["vitest", "run", "src/trustBoundaryCopy.test.ts", "--runInBand"]);
+    // Never an npx shim: modern Node cannot spawn .cmd/.bat without a shell (EINVAL on Windows).
+    expect(invocation.command).not.toBe("npx");
+    expect(invocation.command).not.toBe("npx.cmd");
+    expect(String(invocation.command).toLowerCase()).not.toMatch(/\.(cmd|bat)$/);
+    // argv[0] is vitest's own entry script, matched tolerantly for either path separator.
+    expect(String(invocation.args[0])).toMatch(/node_modules[\\/]vitest[\\/]vitest\.mjs$/);
+    expect(invocation.args.slice(1)).toEqual([
+      "run",
+      "src/trustBoundaryCopy.test.ts",
+      "--runInBand",
+    ]);
     expect(invocation.env.NODE_ENV).toBe("test");
     expect(invocation.env.SIMSUITE_FLAG).toBe("kept");
   });

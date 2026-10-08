@@ -3764,7 +3764,11 @@ mod tests {
 
     #[test]
     fn staging_preview_plan_command_stays_read_only() {
-        let source = include_str!("mod.rs");
+        // Normalize checkout line endings so Windows CRLF checkouts do not
+        // break this source-order audit (Windows/macOS parity).
+        let raw_source = include_str!("mod.rs");
+        let normalized = raw_source.replace("\r\n", "\n");
+        let source = normalized.as_str();
         let start = source
             .find("pub async fn get_staging_preview_plan")
             .expect("preview command should exist");
@@ -3790,7 +3794,11 @@ mod tests {
 
     #[test]
     fn sorting_preview_plan_command_stays_read_only() {
-        let source = include_str!("mod.rs");
+        // Normalize checkout line endings so Windows CRLF checkouts do not
+        // break this source-order audit (Windows/macOS parity).
+        let raw_source = include_str!("mod.rs");
+        let normalized = raw_source.replace("\r\n", "\n");
+        let source = normalized.as_str();
         let start = source
             .find("pub async fn generate_sorting_preview_plan")
             .expect("sorting preview command should exist");
@@ -3819,7 +3827,11 @@ mod tests {
 
     #[test]
     fn apply_plan_persistence_commands_stay_db_only() {
-        let source = include_str!("mod.rs");
+        // Normalize checkout line endings so Windows CRLF checkouts do not
+        // break this source-order audit (Windows/macOS parity).
+        let raw_source = include_str!("mod.rs");
+        let normalized = raw_source.replace("\r\n", "\n");
+        let source = normalized.as_str();
         let start = source
             .find("pub async fn save_apply_plan_preview")
             .expect("ApplyPlan save command should exist");
@@ -3871,7 +3883,11 @@ mod tests {
 
     #[test]
     fn apply_plan_builder_command_stays_backend_owned_and_db_only() {
-        let source = include_str!("mod.rs");
+        // Normalize checkout line endings so Windows CRLF checkouts do not
+        // break this source-order audit (Windows/macOS parity).
+        let raw_source = include_str!("mod.rs");
+        let normalized = raw_source.replace("\r\n", "\n");
+        let source = normalized.as_str();
         let start = source
             .find("pub async fn build_apply_plan_from_staging_plan")
             .expect("ApplyPlan builder command should exist");
@@ -3915,7 +3931,11 @@ mod tests {
 
     #[test]
     fn apply_plan_validation_preview_command_stays_read_only() {
-        let source = include_str!("mod.rs");
+        // Normalize checkout line endings so Windows CRLF checkouts do not
+        // break this source-order audit (Windows/macOS parity).
+        let raw_source = include_str!("mod.rs");
+        let normalized = raw_source.replace("\r\n", "\n");
+        let source = normalized.as_str();
         let start = source
             .find("pub async fn preview_apply_plan_validation")
             .expect("ApplyPlan validation preview command should exist");
@@ -4087,7 +4107,11 @@ mod tests {
 
     #[test]
     fn apply_plan_result_restore_commands_stay_db_only() {
-        let source = include_str!("mod.rs");
+        // Normalize checkout line endings so Windows CRLF checkouts do not
+        // break this source-order audit (Windows/macOS parity).
+        let raw_source = include_str!("mod.rs");
+        let normalized = raw_source.replace("\r\n", "\n");
+        let source = normalized.as_str();
         let start = source
             .find("pub async fn create_apply_plan_run_log")
             .expect("ApplyPlan result/restore commands should exist");

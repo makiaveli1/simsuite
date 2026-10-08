@@ -198,10 +198,17 @@ fn classify_status(
     };
 
     match validation_item.validation_status {
-        ApplyPlanValidationStatus::MissingSource | ApplyPlanValidationStatus::StaleSource => (
+        ApplyPlanValidationStatus::MissingSource
+        | ApplyPlanValidationStatus::StaleSource
+        | ApplyPlanValidationStatus::MissingSourceRoot => (
             ApplyPlanDryRunItemStatus::WouldSkip,
             ApplyPlanDryRunActionPreview::WouldSkip,
             "The saved source evidence is missing or stale, so dry-run would skip this item.",
+        ),
+        ApplyPlanValidationStatus::UnsafeSource => (
+            ApplyPlanDryRunItemStatus::WouldRequireReview,
+            ApplyPlanDryRunActionPreview::WouldSkip,
+            "Source safety evidence requires manual review before this item can be discussed for future Apply.",
         ),
         ApplyPlanValidationStatus::MissingDestinationRoot
         | ApplyPlanValidationStatus::UnsafeDestination
