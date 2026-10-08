@@ -282,7 +282,7 @@ export function ReviewScreen({
             onClick={() => onNavigate("organize")}
           >
             <Workflow size={14} strokeWidth={2} />
-            {userView === "beginner" ? "Tidy Up" : "Organize"}
+            Tidy Up
           </button>
         </div>
       </div>
@@ -411,7 +411,7 @@ export function ReviewScreen({
                   onClick={() => onNavigate("organize")}
                 >
                   <Workflow size={14} strokeWidth={2} />
-                  {userView === "beginner" ? "Tidy Up" : "Organize"}
+                  Tidy Up
                 </button>
               </div>
             </div>
@@ -600,7 +600,7 @@ export function ReviewScreen({
               onClick={() => onNavigate("organize")}
             >
               <Workflow size={14} strokeWidth={2} />
-              {userView === "beginner" ? "Open Tidy Up" : "Open Organize"}
+              Open Tidy Up
             </button>
           }
           meta={["Scans stay read-only", "Queue updates after each scan"]}

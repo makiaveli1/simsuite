@@ -214,7 +214,7 @@ export function HomeScreen({
   const watchFollowupLabel = userView === "beginner" ? "Reminder only" : "Reminder only";
 
   const snapshotRows = [
-    ["Inbox", (overview?.downloadsCount ?? 0).toLocaleString(), "Fresh downloads still waiting for a safe pass."],
+    ["New Stuff", (overview?.downloadsCount ?? 0).toLocaleString(), "Fresh downloads still waiting for a safe pass."],
     [userView === "beginner" ? "Needs review" : "Review", (overview?.reviewCount ?? 0).toLocaleString(), "Files that still need a human check."],
     ["Update may be available", (overview?.exactUpdateItems ?? 0).toLocaleString(), "Tracked pages with stronger evidence that a newer release may exist."],
     ...(!denseDetails
@@ -327,9 +327,9 @@ export function HomeScreen({
       disabled: canScan && isScanning,
     },
     {
-      label: "Review Inbox",
+      label: "Check New Stuff",
       note: "Check new downloads before they become part of your library story.",
-      actionLabel: "Review Inbox",
+      actionLabel: "Check New Stuff",
       onSelect: () => onNavigate("downloads"),
     },
     {
@@ -345,9 +345,9 @@ export function HomeScreen({
       onSelect: () => onNavigate("updates"),
     },
     {
-      label: "Create Organization Preview",
+      label: "Plan a Tidy-Up",
       note: "Generate a preview-only draft plan after the review queues make sense.",
-      actionLabel: "Create Organization Preview",
+      actionLabel: "Plan a Tidy-Up",
       onSelect: () => onNavigate("organize"),
     },
   ];
@@ -1051,7 +1051,7 @@ function CasualCollapsedModuleBand({
       tone: sourceCount < 3 ? "warn" : "good",
     },
     library: {
-      label: "Library",
+      label: "My Mods",
       icon: <LibraryBig size={14} strokeWidth={2} />,
       tone: "neutral",
     },

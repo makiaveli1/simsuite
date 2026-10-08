@@ -4,25 +4,19 @@ import {
   normalizeExperienceMode,
 } from "./experienceMode";
 
-const SCREEN_LABELS: Record<
-  Screen,
-  {
-    default: string;
-    beginner?: string;
-    standard?: string;
-    power?: string;
-  }
-> = {
+// One vocabulary for every mode (UX Consolidation Plan U1): modes change
+// density and defaults, never screen names, so users and tests see one truth.
+const SCREEN_LABELS: Record<Screen, { default: string }> = {
   home: { default: "Home" },
-  downloads: { default: "Inbox" },
-  library: { default: "Library", beginner: "My CC" },
-  updates: { default: "Updates", beginner: "Updates" },
+  downloads: { default: "New Stuff" },
+  library: { default: "My Mods" },
+  updates: { default: "Updates" },
   creatorAudit: { default: "Creators" },
   categoryAudit: { default: "Types" },
-  duplicates: { default: "Duplicates", beginner: "Same file?" },
-  organize: { default: "Organize", beginner: "Tidy Up" },
-  review: { default: "Review" },
-  staging: { default: "Plan Preview" },
+  duplicates: { default: "Duplicates" },
+  organize: { default: "Tidy Up" },
+  review: { default: "Needs review" },
+  staging: { default: "Plan" },
   settings: { default: "Settings" },
 };
 
@@ -50,10 +44,9 @@ function normalizeUserView(userView: UserView | ExperienceMode): UserView {
   return experienceModeToLegacyView(mode);
 }
 
-export function screenLabel(screen: Screen, userView: UserView | ExperienceMode) {
-  const labels = SCREEN_LABELS[screen];
-  const legacyView = normalizeUserView(userView);
-  return labels[legacyView] ?? labels.default;
+export function screenLabel(screen: Screen, _userView: UserView | ExperienceMode) {
+  // Single vocabulary: the mode never changes screen names (UX plan U1).
+  return SCREEN_LABELS[screen].default;
 }
 
 export function backdropScreenLabel(screen: Screen) {
@@ -71,12 +64,13 @@ export function friendlyTypeLabel(kind: string) {
     .trim();
 }
 
-export function reviewLabel(userView: UserView | ExperienceMode) {
-  return normalizeUserView(userView) === "beginner" ? "Needs review" : "Review";
+export function reviewLabel(_userView: UserView | ExperienceMode) {
+  // Single vocabulary (UX plan U1): every mode sees the same plain name.
+  return "Needs review";
 }
 
-export function reviewStateLabel(userView: UserView | ExperienceMode) {
-  return normalizeUserView(userView) === "beginner" ? "Needs review" : "Review";
+export function reviewStateLabel(_userView: UserView | ExperienceMode) {
+  return "Needs review";
 }
 
 // ─── Creator disclosure tiers ──────────────────────────────────────────────
@@ -288,8 +282,8 @@ export function screenHelperLine(
       power: "Roots, counts, and jump points stay here so the deeper work screens can stay lean.",
     },
     downloads: {
-      beginner: "Review new downloads and imported batches before they become normal Library work.",
-      standard: "Inbox owns new and imported content before it moves into Library or Organize planning.",
+      beginner: "Check new downloads and imported batches before they join your Mods.",
+      standard: "New and imported content waits here before it joins your Mods or a tidy-up plan.",
       power: "Imported batches, guided review, and blocked oddballs queue here before planning work starts.",
     },
     library: {
@@ -324,13 +318,13 @@ export function screenHelperLine(
     },
     review: {
       beginner: "These files hit a speed bump. Check why, then decide the safest next stop.",
-      standard: "Use Review as the hold queue for anything that still needs a human look.",
+      standard: "This is the hold queue for anything that still needs a human look.",
       power: "Work through the blocked items with fuller reasons, paths, and confidence clues.",
     },
     staging: {
       beginner: "Review pending plans before anything changes.",
-      standard: "Use Plan Preview to inspect proposed plans without changing files.",
-      power: "Use Plan Preview as the pending-plan checkpoint for future organization workflows.",
+      standard: "Use Plan to inspect proposed plans without changing files.",
+      power: "Use Plan as the pending-plan checkpoint for future organization workflows.",
     },
     settings: {
       beginner: "Change the app feel here without touching your files or your safety rules.",

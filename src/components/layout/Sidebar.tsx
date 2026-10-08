@@ -35,16 +35,16 @@ const NAV_ITEMS: Array<{
   icon: LucideIcon;
 }> = [
   { id: "home", label: "Home", icon: House },
-  { id: "downloads", label: "Inbox", icon: Inbox },
-  { id: "library", label: "Library", icon: FolderTree },
+  { id: "downloads", label: "New Stuff", icon: Inbox },
+  { id: "library", label: "My Mods", icon: FolderTree },
   { id: "updates", label: "Updates", icon: RefreshCw },
   { id: "creatorAudit", label: "Creators", icon: Fingerprint },
   { id: "categoryAudit", label: "Types", icon: Shapes },
   { id: "duplicates", label: "Duplicates", icon: Copy },
-  { id: "organize", label: "Organize", icon: Workflow },
-  { id: "review", label: "Review", icon: ShieldAlert },
+  { id: "organize", label: "Tidy Up", icon: Workflow },
+  { id: "review", label: "Needs review", icon: ShieldAlert },
   { id: "settings", label: "Settings", icon: SlidersHorizontal },
-  { id: "staging", label: "Plan Preview", icon: Inbox },
+  { id: "staging", label: "Plan", icon: Inbox },
 ];
 
 interface SidebarProps {

@@ -85,10 +85,10 @@ it("shows a first-run journey from setup through organize preview without implyi
 
   expect(await screen.findByText("Start here")).toBeInTheDocument();
   expect(screen.getAllByText("Scan Library").length).toBeGreaterThan(0);
-  expect(screen.getAllByText("Review Inbox").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Check New Stuff").length).toBeGreaterThan(0);
   expect(screen.getAllByText("Check Duplicates").length).toBeGreaterThan(0);
   expect(screen.getAllByText("Review Updates").length).toBeGreaterThan(0);
-  expect(screen.getAllByText("Create Organization Preview").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Plan a Tidy-Up").length).toBeGreaterThan(0);
 
   const copy = document.body.textContent ?? "";
   expect(copy).toMatch(/No files changed/i);
@@ -116,13 +116,13 @@ it("journey cards route users to the matching review and preview screens", async
   const { onNavigate } = renderHome();
   await screen.findByText("Start here");
 
-  fireEvent.click(screen.getByRole("button", { name: /Review Inbox/i }));
+  fireEvent.click(screen.getByRole("button", { name: /Check New Stuff/i }));
   expect(onNavigate).toHaveBeenCalledWith("downloads");
 
   fireEvent.click(screen.getByRole("button", { name: /Check Duplicates/i }));
   expect(onNavigate).toHaveBeenCalledWith("duplicates");
 
-  fireEvent.click(screen.getByRole("button", { name: /Create Organization Preview/i }));
+  fireEvent.click(screen.getByRole("button", { name: /Plan a Tidy-Up/i }));
   expect(onNavigate).toHaveBeenCalledWith("organize");
 });
 

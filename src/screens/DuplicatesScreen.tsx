@@ -261,7 +261,7 @@ export function DuplicatesScreen({
           <p className="eyebrow">{userView === "beginner" ? "Lookalikes" : "Analysis"}</p>
           <div className="screen-title-row">
             <Copy size={18} strokeWidth={2} />
-            <h1>{userView === "beginner" ? "Same Mod Twice?" : "Duplicates"}</h1>
+            <h1>Duplicates</h1>
           </div>
           <p className="workspace-toolbar-copy">{screenHelperLine("duplicates", userView)}</p>
         </div>
@@ -483,7 +483,7 @@ export function DuplicatesScreen({
                 </div>
               ) : (
                 <StatePanel
-                  eyebrow={userView === "beginner" ? "Same Mod Twice?" : "Duplicates"}
+                  eyebrow="Duplicates"
                   title={userView === "beginner" ? "Select a match" : "Select a pair"}
                   body={
                     userView === "beginner"
@@ -580,7 +580,7 @@ export function DuplicatesScreen({
               </>
             ) : (
               <StatePanel
-                eyebrow={userView === "beginner" ? "Same Mod Twice?" : "Duplicates"}
+                eyebrow="Duplicates"
                 title={userView === "beginner" ? "Select a match" : "Select a pair"}
                 body={
                   userView === "beginner"
@@ -595,7 +595,7 @@ export function DuplicatesScreen({
         </div>
       ) : (
         <StatePanel
-          eyebrow={userView === "beginner" ? "Same Mod Twice?" : "Duplicates"}
+          eyebrow="Duplicates"
           title={
             userView === "beginner"
               ? "No repeated files match this filter"
