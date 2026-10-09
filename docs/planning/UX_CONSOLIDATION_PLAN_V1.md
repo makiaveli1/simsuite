@@ -219,10 +219,34 @@ Welcome → detect → confirm folders → scan → summary. Reuses
 state. Skippable, never repeats. Exit: desktop proof lane extended with a
 first-run scripted pass.
 
-**Phase U6 — Polish and delight (only after U1–U4 prove out).**
-Empty states with value + action (onboard principles), motion budget,
-keyboard shortcuts unified across My Mods views. Exit: design review + the
-existing audit skill checklist.
+**Phase U6 — Layout and UX polish, one screen per slice (owner-requested; only after U1–U5 prove out).**
+Every primary surface gets a significant layout pass. Each slice ships alone,
+keeps the single vocabulary (U1), the Readiness Check structure (U2), the
+Health row pattern (U3), the lens strip (U4), and the first-run card (U5),
+and never touches a safety claim (§9). Priority order:
+
+- **U6a Home.** Hero becomes verdict + one next action; module bands get one
+  consistent card rhythm and spacing scale; snapshot/safety/evidence rows
+  become scannable chips with links instead of tables; duplicated safety
+  strips collapse toward the one scope sentence (§4.4).
+- **U6b My Mods.** Toolbar regrouped into clear zones (search / filters /
+  view); lens strip styled as a segmented control; inspector and detail-sheet
+  alignment; list row density polish.
+- **U6c New Stuff.** Intake summary hierarchy, lane rail clarity, decision
+  panel rhythm.
+- **U6d Tidy Up.** Plan list and readiness spacing rhythm; empty states with
+  value + action; technical proof stays behind its toggle.
+- **U6e Health.** Row grid alignment, verdict prominence, chip consistency
+  with the rest of the system.
+- **U6f Updates, Needs review, Duplicates, Settings.** Mode-rail clarity,
+  queue density, compare-view alignment, settings grouping.
+
+Exit per slice: full lane green (tsc, unit, build; desktop smoke when
+navigation or flows move), visual review against the running app, copy-audit
+extended wherever new copy lands, and no safety-language changes. The final
+slice adds the classics: empty states with value + action (onboard
+principles), motion budget, keyboard shortcuts unified across My Mods views.
+Exit: design review + the existing audit skill checklist.
 
 ## 9. Verification and safety invariants (non-negotiable, per phase)
 
