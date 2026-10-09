@@ -1,7 +1,8 @@
 param(
     [int]$Port = 4444,
     [switch]$IncludeApply,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$FirstRunPass
 )
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
@@ -19,11 +20,17 @@ try {
         }
     }
 
-    & (Join-Path $PSScriptRoot 'run-tauri-webdriver.ps1') `
-        -UseSmokeFixtures `
-        -CleanSmokeProcesses `
-        -Port $Port `
-        -SessionFile $sessionFile
+    $webdriverParams = @{
+        UseSmokeFixtures = $true
+        CleanSmokeProcesses = $true
+        Port = $Port
+        SessionFile = $sessionFile
+    }
+    if ($FirstRunPass) {
+        $webdriverParams.SkipPathOverrides = $true
+    }
+
+    & (Join-Path $PSScriptRoot 'run-tauri-webdriver.ps1') @webdriverParams
 
     if (-not $?) {
         exit 1
@@ -33,7 +40,10 @@ try {
     $env:SIMSUITE_TAURI_DRIVER_SESSION_FILE = $sessionFile
 
     Push-Location $repoRoot
-    if ($IncludeApply) {
+    if ($FirstRunPass) {
+        Write-Output "TAURI_SMOKE_START mode=first-run url=$($env:SIMSUITE_WEBDRIVER_URL)"
+        & node (Join-Path $PSScriptRoot 'first-run-smoke.mjs')
+    } elseif ($IncludeApply) {
         $env:SIMSUITE_ALLOW_APPLY_SMOKE = '1'
         Write-Output "TAURI_SMOKE_START mode=apply url=$($env:SIMSUITE_WEBDRIVER_URL)"
         & node (Join-Path $PSScriptRoot 'desktop-smoke.mjs') --include-apply

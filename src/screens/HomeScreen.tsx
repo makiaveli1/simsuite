@@ -15,7 +15,9 @@ import {
   X,
 } from "lucide-react";
 import { useUiPreferences } from "../components/UiPreferencesContext";
+import { FirstRunFlow } from "../components/FirstRunFlow";
 import { api } from "../lib/api";
+import { isFirstRunDismissed, setFirstRunDismissed } from "../lib/firstRunStorage";
 import { hoverLift, overlayTransition, panelSpring, stagedListItem, tapPress } from "../lib/motion";
 import { isNudgeDismissed, clearNudgeDismissed } from "../lib/guidedFlowStorage";
 import { UI_THEMES, getThemeDefinition } from "../lib/themeMeta";
@@ -73,6 +75,8 @@ export function HomeScreen({
   const [overview, setOverview] = useState<HomeOverview | null>(null);
   const [detectedPaths, setDetectedPaths] = useState<DetectedLibraryPaths | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  // UX plan U5: the welcome flow resolves once, right after settings load.
+  const [firstRunState, setFirstRunState] = useState<"pending" | "active" | "done">("pending");
   const [customizing, setCustomizing] = useState(false);
   const [displayPrefs, setDisplayPrefs] = useState<HomeDisplayPrefs>(() =>
     readHomePrefs(userView),
@@ -89,6 +93,20 @@ export function HomeScreen({
   useEffect(() => {
     void api.detectDefaultLibraryPaths().then(setDetectedPaths);
   }, []);
+
+  useEffect(() => {
+    // Resolve exactly once, as soon as real settings arrive: returning users
+    // (any folder linked, or previously dismissed) never see the welcome.
+    if (firstRunState !== "pending" || settings === null) {
+      return;
+    }
+    const unconfigured = !(
+      settings.modsPath || settings.trayPath || settings.downloadsPath
+    );
+    setFirstRunState(
+      isFirstRunDismissed() || !unconfigured ? "done" : "active",
+    );
+  }, [firstRunState, settings]);
 
   useEffect(() => {
     setDisplayPrefs(readHomePrefs(userView));
@@ -134,6 +152,11 @@ export function HomeScreen({
     } finally {
       setIsSaving(false);
     }
+  }
+
+  function dismissFirstRun() {
+    setFirstRunDismissed();
+    setFirstRunState("done");
   }
 
   async function chooseFirstMissingFolder() {
@@ -388,6 +411,21 @@ export function HomeScreen({
             </m.button>
           </div>
         </m.header>
+
+        {firstRunState === "active" ? (
+          <FirstRunFlow
+            detectedPaths={detectedPaths}
+            isScanning={isScanning}
+            scanReady={Boolean(overview?.lastScanAt)}
+            onDetect={() => {
+              void api.detectDefaultLibraryPaths().then(setDetectedPaths);
+            }}
+            onApplyDetected={() => void applyDetectedPaths()}
+            onScan={() => void onScan()}
+            onSkip={dismissFirstRun}
+            onFinish={dismissFirstRun}
+          />
+        ) : null}
 
         <m.section
           className={`home-hero home-hero-${heroState.tone}`}

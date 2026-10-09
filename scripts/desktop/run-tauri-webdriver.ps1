@@ -3,6 +3,7 @@ param(
     [int]$NativePort = 0,
     [switch]$UseSmokeFixtures,
     [switch]$CleanSmokeProcesses,
+    [switch]$SkipPathOverrides,
     [string]$SessionFile = (Join-Path $PSScriptRoot '..\..\output\desktop\tauri-driver-session.json')
 )
 
@@ -389,8 +390,12 @@ $fixture = $null
 if ($UseSmokeFixtures -or $env:SIMSUITE_USE_SMOKE_FIXTURES -eq '1') {
     $fixture = Initialize-SmokeFixtures
     $env:SIMSUITE_APP_DATA_DIR = $fixture.AppData
-    $env:SIMSUITE_DOWNLOADS_PATH = $fixture.Downloads
-    $env:SIMSUITE_MODS_PATH = $fixture.Mods
+    if (-not $SkipPathOverrides) {
+        # First-run proof (UX plan U5) launches without path overrides so the
+        # app starts genuinely unconfigured and the welcome flow can run.
+        $env:SIMSUITE_DOWNLOADS_PATH = $fixture.Downloads
+        $env:SIMSUITE_MODS_PATH = $fixture.Mods
+    }
 }
 
 if ($CleanSmokeProcesses) {

@@ -142,3 +142,50 @@ it("keeps setup as the first action when required folders are missing", async ()
   });
   expect(screen.getByRole("button", { name: /Choose folders/i })).toBeInTheDocument();
 });
+
+it("shows the skippable first-run welcome when no folders are linked yet (UX plan U5)", async () => {
+  globalThis.localStorage?.clear();
+  renderHome({
+    homeSettings: {
+      modsPath: null,
+      trayPath: null,
+      downloadsPath: null,
+      downloadRejectFolder: null,
+    },
+  });
+
+  expect(
+    await screen.findByText(/without ever losing a file/i),
+  ).toBeInTheDocument();
+
+  // The welcome sits above the normal Home modules, which still render.
+  await waitFor(() => {
+    expect(screen.getByText(/Library not configured/i)).toBeInTheDocument();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: /Skip for now/i }));
+
+  await waitFor(() => {
+    expect(screen.queryByText(/without ever losing a file/i)).not.toBeInTheDocument();
+  });
+  expect(
+    globalThis.localStorage?.getItem("simsuite:first-run:dismissed"),
+  ).toBe("true");
+  globalThis.localStorage?.clear();
+});
+
+it("never shows the first-run welcome for returning users (UX plan U5)", async () => {
+  globalThis.localStorage?.setItem("simsuite:first-run:dismissed", "true");
+  renderHome({
+    homeSettings: {
+      modsPath: null,
+      trayPath: null,
+      downloadsPath: null,
+      downloadRejectFolder: null,
+    },
+  });
+
+  expect(await screen.findByText(/Library not configured/i)).toBeInTheDocument();
+  expect(screen.queryByText(/without ever losing a file/i)).not.toBeInTheDocument();
+  globalThis.localStorage?.clear();
+});

@@ -15,6 +15,7 @@
         "desktop:driver": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/desktop/run-tauri-webdriver.ps1",
         "desktop:driver:fixtures": "node scripts/desktop/run-powershell-script.mjs scripts/desktop/run-tauri-webdriver.ps1 -UseSmokeFixtures",
         "desktop:smoke": "node scripts/desktop/desktop-smoke.mjs",
+        "desktop:smoke:firstrun": "node scripts/desktop/run-powershell-script.mjs scripts/desktop/run-tauri-smoke.ps1 -FirstRunPass",
         "desktop:smoke:apply": "node scripts/desktop/desktop-smoke.mjs --include-apply",
         "desktop:smoke:fixtures": "node scripts/desktop/run-powershell-script.mjs scripts/desktop/run-tauri-smoke.ps1",
         "desktop:smoke:apply:fixtures": "node scripts/desktop/run-powershell-script.mjs scripts/desktop/run-tauri-smoke.ps1 -IncludeApply",
