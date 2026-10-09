@@ -380,8 +380,37 @@
   --row-zebra: rgba(47, 40, 31, 0.026);
   --selection-fill: rgba(15, 158, 141, 0.11);
   --overlay-scrim: rgba(62, 51, 37, 0.28);
-  --accent-ink: #f5fbf8;
+  /* Sunroom ink on accent surfaces is dark: light ink measured 3.18 on the
+     teal primary action (craft floor needs 4.5 for control labels). */
+  --accent-ink: #0b2420;
   --shadow: 0 0 0 1px rgba(47, 40, 31, 0.05);
+}
+
+/* Sunroom surfaces: the hero's dark glass panels are hardcoded for dark
+   themes, so Sunroom re-seats them on warm parchment. Everything else
+   follows the token set above. */
+:root[data-theme="sunroom"] .home-hero::after {
+  background: none;
+}
+
+:root[data-theme="sunroom"] .home-hero-copy {
+  border-color: color-mix(in srgb, var(--accent-line) 55%, rgba(120, 100, 70, 0.12));
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5), transparent 30%),
+    color-mix(in srgb, var(--surface-4) 90%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 18px 36px rgba(120, 100, 70, 0.14);
+}
+
+:root[data-theme="sunroom"] .home-hero-metrics {
+  border-color: color-mix(in srgb, var(--accent-line) 40%, transparent);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.4), transparent),
+    color-mix(in srgb, var(--surface-4) 90%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 18px 36px rgba(120, 100, 70, 0.12);
 }
 
 :root[data-theme="patchday"] {

@@ -2,7 +2,8 @@ param(
     [int]$Port = 4444,
     [switch]$IncludeApply,
     [switch]$SkipBuild,
-    [switch]$FirstRunPass
+    [switch]$FirstRunPass,
+    [switch]$ThemeContrast
 )
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
@@ -40,7 +41,10 @@ try {
     $env:SIMSUITE_TAURI_DRIVER_SESSION_FILE = $sessionFile
 
     Push-Location $repoRoot
-    if ($FirstRunPass) {
+    if ($ThemeContrast) {
+        Write-Output "TAURI_SMOKE_START mode=theme-contrast url=$($env:SIMSUITE_WEBDRIVER_URL)"
+        & node (Join-Path $PSScriptRoot 'theme-contrast-smoke.mjs')
+    } elseif ($FirstRunPass) {
         Write-Output "TAURI_SMOKE_START mode=first-run url=$($env:SIMSUITE_WEBDRIVER_URL)"
         & node (Join-Path $PSScriptRoot 'first-run-smoke.mjs')
     } elseif ($IncludeApply) {
