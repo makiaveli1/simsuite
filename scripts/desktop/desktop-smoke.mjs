@@ -453,8 +453,8 @@ async function invokeTauriCommand(driver, command, payload = {}) {
 }
 
 async function ensureLibraryIndexed(driver, expectedRows = [], timeoutMs = 90000) {
-  await clickButton(driver, "Library");
-  await waitForText(driver, "Library");
+  await clickButton(driver, "My Mods");
+  await waitForText(driver, "My Mods");
 
   for (const rowText of expectedRows) {
     if (await hasVisibleText(driver, rowText)) {
@@ -499,8 +499,8 @@ async function ensureLibraryIndexed(driver, expectedRows = [], timeoutMs = 90000
   }
 
   await driver.sleep(1200);
-  await clickButton(driver, "Library");
-  await waitForText(driver, "Library");
+  await clickButton(driver, "My Mods");
+  await waitForText(driver, "My Mods");
 
   if (expectedRows.length) {
     await waitForAnyText(driver, expectedRows, 30000);
@@ -695,8 +695,14 @@ async function verifyOlderVersionItem(driver, partialText) {
   }
 }
 
+async function openUpdatesWorkbench(driver, timeoutMs = 30000) {
+  // UX plan U4: Updates is reached from the Health surface, not the sidebar.
+  await clickButton(driver, "Health", timeoutMs);
+  await clickButton(driver, "Open Updates", timeoutMs);
+}
+
 async function verifyHomeWatchSummary(driver) {
-  await clickButton(driver, "Updates");
+  await openUpdatesWorkbench(driver);
   await waitForAnyText(driver, ["Watched", "Watching"], 30000);
   await clickUpdatesMode(driver, "Watched");
   await waitForText(driver, "Watched", 30000);
@@ -707,7 +713,7 @@ async function verifyHomeWatchSummary(driver) {
 }
 
 async function verifyHomeWatchFocus(driver) {
-  await clickButton(driver, "Updates");
+  await openUpdatesWorkbench(driver);
   await waitForAnyText(driver, ["Watched", "Watching"], 30000);
   await clickUpdatesMode(driver, "Watched");
   await waitForText(driver, "Watched", 30000);
@@ -771,7 +777,7 @@ async function verifyLibraryVersionWatch(driver, genericWatchFile) {
 async function verifyLibraryWatchSaveClear(driver, genericWatchFile) {
   try {
     await ensureLibraryIndexed(driver, []);
-    await clickButton(driver, "Updates");
+    await openUpdatesWorkbench(driver);
     await waitForAnyText(driver, ["Watched", "Needs source", "Attention needed", "Reminder only"], 30000);
 
     const libraryRows = await invokeTauriCommand(driver, "list_library_files", {
@@ -863,10 +869,10 @@ async function run() {
     .build();
 
   try {
-    await waitForAnyText(driver, ["HOME", "INBOX", "SETTINGS"], 60000);
+    await waitForAnyText(driver, ["HOME", "MY MODS", "NEW STUFF", "SETTINGS"], 60000);
 
-    await clickButton(driver, "Inbox");
-    await waitForText(driver, "Inbox");
+    await clickButton(driver, "New Stuff");
+    await waitForText(driver, "New Stuff");
     await waitForAnyText(
       driver,
       [

@@ -62,6 +62,7 @@ import { LibraryDetailSheet, type LibrarySheetMode } from "./library/LibraryDeta
 import { LibraryDetailsPanel } from "./library/LibraryDetailsPanel";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { LibraryTopStrip } from "./library/LibraryTopStrip";
+import { LibraryLenses } from "./library/LibraryLenses";
 import { FolderTreePane } from "./library/FolderTreePane";
 import { FolderContentPane } from "./library/FolderContentPane";
 import { ActionPreflightDetail, buildFileActionPreflight } from "./library/actionPreflight";
@@ -1803,6 +1804,8 @@ export function LibraryScreen({
             setPage(0);
           }}
         />
+
+        <LibraryLenses onNavigate={onNavigate} />
 
         {selectedIds.size > 0 ? (
           <div className="library-selection-strip">

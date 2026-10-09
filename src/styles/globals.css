@@ -7702,6 +7702,27 @@ h2,
   color: var(--text-soft);
 }
 
+/* UX plan U4: lens strip inside My Mods. */
+.library-lenses {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.35rem 0;
+}
+
+.library-lenses-label {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.library-lens-chip {
+  cursor: pointer;
+}
+
 .downloads-shell {
   grid-template-rows: auto auto minmax(0, 1fr);
   min-height: 0;

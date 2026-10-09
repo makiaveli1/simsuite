@@ -5,16 +5,12 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
-  Copy,
-  Fingerprint,
   FolderTree,
+  HeartPulse,
   House,
   Inbox,
-  RefreshCw,
   ScanSearch,
-  ShieldAlert,
   ShieldCheck,
-  Shapes,
   SlidersHorizontal,
   Workflow,
 } from "lucide-react";
@@ -29,6 +25,10 @@ import {
 } from "../../lib/experienceMode";
 import { reviewLabel, screenLabel } from "../../lib/uiLanguage";
 
+// UX plan U4: the sidebar is Home plus the four jobs (New Stuff, My Mods,
+// Tidy Up, Health) plus Settings. Updates, Creators, Types, Duplicates, and
+// Needs review stay routable - they are reached from Health and from the
+// My Mods lens strip instead of owning sidebar rooms.
 const NAV_ITEMS: Array<{
   id: Screen;
   label: string;
@@ -37,14 +37,9 @@ const NAV_ITEMS: Array<{
   { id: "home", label: "Home", icon: House },
   { id: "downloads", label: "New Stuff", icon: Inbox },
   { id: "library", label: "My Mods", icon: FolderTree },
-  { id: "updates", label: "Updates", icon: RefreshCw },
-  { id: "creatorAudit", label: "Creators", icon: Fingerprint },
-  { id: "categoryAudit", label: "Types", icon: Shapes },
-  { id: "duplicates", label: "Duplicates", icon: Copy },
   { id: "organize", label: "Tidy Up", icon: Workflow },
-  { id: "review", label: "Needs review", icon: ShieldAlert },
+  { id: "health", label: "Health", icon: HeartPulse },
   { id: "settings", label: "Settings", icon: SlidersHorizontal },
-  { id: "staging", label: "Plan", icon: Inbox },
 ];
 
 interface SidebarProps {

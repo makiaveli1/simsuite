@@ -10,6 +10,7 @@ import type {
   LibraryListResponse,
   LibrarySettings,
   LibrarySummary,
+  Screen,
 } from "../lib/types";
 
 vi.mock("../lib/api", () => ({
@@ -360,4 +361,42 @@ it("persists the Library atmosphere preference and applies the scoped workbench 
     expect(document.documentElement.dataset.libraryAtmosphere).toBe("standard");
   });
   expect(globalThis.localStorage?.getItem("simsuite:library-atmosphere")).toBe("false");
+});
+
+it("shows the lens strip inside My Mods and navigates to the lens screens (UX plan U4)", async () => {
+  vi.mocked(api.getLibraryFacets).mockResolvedValue(emptyFacets);
+  vi.mocked(api.getLibrarySettings).mockResolvedValue(librarySettings);
+  vi.mocked(api.getLibrarySummary).mockResolvedValue(emptySummary);
+  vi.mocked(api.listLibraryFiles).mockResolvedValue(emptyRows);
+  vi.mocked(api.getFolderTreeMetadata).mockResolvedValue(folderMetadata);
+  vi.mocked(api.listLibraryFilesForTree).mockResolvedValue(emptyRows);
+
+  const onNavigate = vi.fn<(screen: Screen) => void>();
+  render(
+    <UiPreferencesProvider mode="seasoned">
+      <LibraryScreen refreshVersion={0} onNavigate={onNavigate} userView="standard" />
+    </UiPreferencesProvider>,
+  );
+
+  // Scope to the lens strip: the library toolbar also has filter buttons
+  // labeled "Duplicates" and "Needs review".
+  const lensStrip = await screen.findByText(/^Lenses$/i).then(
+    () => document.querySelector<HTMLElement>(".library-lenses")!,
+  );
+  const lensButtons = Array.from(
+    lensStrip.querySelectorAll<HTMLButtonElement>("button"),
+  );
+  const lensByLabel = new Map(
+    lensButtons.map((button) => [button.textContent?.trim(), button]),
+  );
+
+  expect(lensByLabel.has("Creators")).toBe(true);
+  expect(lensByLabel.has("Types")).toBe(true);
+  expect(lensByLabel.has("Duplicates")).toBe(true);
+  expect(lensByLabel.has("Needs review")).toBe(true);
+
+  fireEvent.click(lensByLabel.get("Creators")!);
+  expect(onNavigate).toHaveBeenCalledWith("creatorAudit");
+  fireEvent.click(lensByLabel.get("Needs review")!);
+  expect(onNavigate).toHaveBeenCalledWith("review");
 });
