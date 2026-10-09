@@ -56,6 +56,37 @@ export function DownloadsRail({
 }: DownloadsRailProps) {
   const flags = viewModeDownloadsFlags(userView);
   const showFiltersToggle = userView !== "beginner";
+  const historyLanes = DOWNLOADS_LANE_SUMMARY_ORDER.filter(
+    (lane) => lane === "done" || lane === "rejected",
+  );
+  const primaryLanes = userView === "beginner"
+    ? DOWNLOADS_LANE_SUMMARY_ORDER.filter((lane) => lane !== "done" && lane !== "rejected")
+    : DOWNLOADS_LANE_SUMMARY_ORDER;
+  const historyCount = historyLanes.reduce((total, lane) => total + laneCounts[lane], 0);
+
+  function renderLaneButton(lane: DownloadQueueLane) {
+    const isActive = lane === activeLane;
+    return (
+      <button
+        key={lane}
+        type="button"
+        className={`downloads-lane-button${isActive ? " is-active" : ""}`}
+        onClick={() => onLaneChange(lane)}
+      >
+        <span className="downloads-lane-button-main">
+          <span className="downloads-lane-button-title">
+            {downloadsLaneLabel(lane, userView)}
+          </span>
+          <span className="downloads-lane-button-count">
+            {laneCounts[lane].toLocaleString()}
+          </span>
+        </span>
+        <span className="downloads-lane-button-hint">
+          {downloadsLaneHint(lane, userView)}
+        </span>
+      </button>
+    );
+  }
 
   return (
     <div className="downloads-rail">
@@ -71,43 +102,46 @@ export function DownloadsRail({
       <div className="downloads-rail-section">
         <div className="section-label">Watch folder</div>
         <div className="downloads-rail-card downloads-watch-card">
-          <div className="path-card">
-            {watchedPath ?? "No downloads folder set"}
-          </div>
-          <div className="downloads-watch-meta">
-            <span className="ghost-chip">{activeItemsLabel}</span>
-            {currentItemLabel ? <span className="ghost-chip">{currentItemLabel}</span> : null}
-            <span className="ghost-chip">{lastCheckLabel}</span>
-          </div>
+          {userView === "beginner" ? (
+            <>
+              <div className="downloads-watch-casual-status">
+                <strong>{watchedPath ? "Downloads folder linked" : "No Downloads folder set"}</strong>
+                <span className="ghost-chip">{activeItemsLabel}</span>
+              </div>
+              <details className="downloads-watch-details">
+                <summary>Folder details</summary>
+                <div className="path-card">{watchedPath ?? "No downloads folder set"}</div>
+                {currentItemLabel ? <span className="ghost-chip">{currentItemLabel}</span> : null}
+                <span className="ghost-chip">{lastCheckLabel}</span>
+              </details>
+            </>
+          ) : (
+            <>
+              <div className="path-card">
+                {watchedPath ?? "No downloads folder set"}
+              </div>
+              <div className="downloads-watch-meta">
+                <span className="ghost-chip">{activeItemsLabel}</span>
+                {currentItemLabel ? <span className="ghost-chip">{currentItemLabel}</span> : null}
+                <span className="ghost-chip">{lastCheckLabel}</span>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
       <div className="downloads-rail-section">
         <div className="section-label">Review lanes</div>
         <div className="downloads-lane-picker" role="list" aria-label="Inbox review lanes">
-          {DOWNLOADS_LANE_SUMMARY_ORDER.map((lane) => {
-            const isActive = lane === activeLane;
-            return (
-              <button
-                key={lane}
-                type="button"
-                className={`downloads-lane-button${isActive ? " is-active" : ""}`}
-                onClick={() => onLaneChange(lane)}
-              >
-                <span className="downloads-lane-button-main">
-                  <span className="downloads-lane-button-title">
-                    {downloadsLaneLabel(lane, userView)}
-                  </span>
-                  <span className="downloads-lane-button-count">
-                    {laneCounts[lane].toLocaleString()}
-                  </span>
-                </span>
-                <span className="downloads-lane-button-hint">
-                  {downloadsLaneHint(lane, userView)}
-                </span>
-              </button>
-            );
-          })}
+          {primaryLanes.map(renderLaneButton)}
+          {userView === "beginner" && historyCount > 0 ? (
+            <details className="downloads-lane-history">
+              <summary>Previously reviewed ({historyCount.toLocaleString()})</summary>
+              <div className="downloads-lane-history-list">
+                {historyLanes.map(renderLaneButton)}
+              </div>
+            </details>
+          ) : null}
         </div>
       </div>
 

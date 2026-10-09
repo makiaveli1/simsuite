@@ -1762,6 +1762,11 @@ export function DownloadsScreen({
               : "Watcher ready"
           }
           onNavigate={onNavigate}
+          onReviewItems={() => {
+            setStatusMessage(null);
+            setActiveLane(pickInitialDownloadsLane(visibleLaneCounts));
+          }}
+          onRefresh={() => void handleRefresh()}
         />
         <Workbench threePanel className="downloads-workbench">
           <WorkbenchRail

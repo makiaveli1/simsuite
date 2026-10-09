@@ -1,6 +1,8 @@
-import { render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
 import { DownloadsDecisionPanel } from "./DownloadsDecisionPanel";
+
+afterEach(() => cleanup());
 
 function enabledButtonNames() {
   return screen
@@ -39,4 +41,39 @@ it("keeps Inbox decisions preview-only when file actions are blocked", () => {
       ),
     ]),
   );
+});
+
+it("puts Casual evidence signals behind a why-details disclosure", () => {
+  render(
+    <DownloadsDecisionPanel
+      userView="beginner"
+      title="SpringRefreshPack.zip"
+      laneLabel="Waiting on you"
+      resolvedLane="waiting_on_you"
+      badges={[]}
+      signals={[
+        {
+          id: "version",
+          tone: "review",
+          label: "Update lead",
+          title: "A tracked page changed",
+          body: "The saved page has a newer version cue.",
+        },
+      ]}
+      summary="This download needs one more choice."
+      nextStepTitle="Review the version clue"
+      nextStepDescription="Check the saved page before deciding what to do next."
+      onOpenProof={() => {}}
+      proofSummary="Open the full evidence when you want it."
+      fileActionsBlocked
+    />,
+  );
+
+  const details = screen.getByText(/Why this needs a look/i).closest("details")!;
+  expect(details.open).toBe(false);
+  expect(within(details).getByText("A tracked page changed")).not.toBeVisible();
+  expect(screen.getByText("Review the version clue")).toBeVisible();
+
+  fireEvent.click(screen.getByText(/Why this needs a look/i));
+  expect(within(details).getByText("A tracked page changed")).toBeVisible();
 });

@@ -7920,15 +7920,34 @@ button.home-fact-row:focus-visible {
 
 .inbox-intake-summary {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(180px, 0.72fr) auto;
-  gap: 0.62rem;
-  align-items: center;
+  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  grid-template-areas:
+    "primary overview"
+    "technical technical";
+  gap: 0.85rem 1rem;
+  align-items: stretch;
   min-width: 0;
-  padding: 0.62rem 0.72rem;
+  padding: 0.85rem 1rem;
   border: 1px solid color-mix(in srgb, var(--line-strong) 48%, var(--line));
   background:
     linear-gradient(90deg, rgba(255, 255, 255, 0.032), transparent 54%),
     color-mix(in srgb, var(--surface) 92%, black);
+}
+
+.inbox-intake-primary {
+  grid-area: primary;
+  display: grid;
+  align-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.inbox-intake-overview {
+  grid-area: overview;
+  display: grid;
+  align-content: start;
+  gap: 0.55rem;
+  min-width: 0;
 }
 
 .inbox-intake-copy {
@@ -7960,6 +7979,13 @@ button.home-fact-row:focus-visible {
   padding: 0.48rem 0.56rem;
   border: 1px solid color-mix(in srgb, var(--mint-line) 48%, var(--line));
   background: color-mix(in srgb, var(--mint-soft) 45%, transparent);
+}
+
+.inbox-intake-summary--casual .inbox-intake-safety {
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .inbox-intake-safety svg {
@@ -8004,11 +8030,58 @@ button.home-fact-row:focus-visible {
   line-height: 1.2;
 }
 
+.inbox-intake-summary--casual .inbox-intake-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.36rem;
+}
+
+.inbox-intake-summary--casual .inbox-intake-metrics span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.32rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--accent-line) 38%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-soft) 30%, transparent);
+}
+
+.inbox-intake-summary--casual .inbox-intake-metrics strong {
+  font-size: 0.78rem;
+}
+
+.inbox-intake-summary--casual .inbox-intake-metrics small {
+  font-size: 0.66rem;
+}
+
 .inbox-intake-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: flex-start;
   gap: 0.42rem;
+}
+
+.inbox-intake-more {
+  position: relative;
+}
+
+.inbox-intake-more > summary {
+  width: fit-content;
+  padding: 0.4rem 0.5rem;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.inbox-intake-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+
+.inbox-intake-summary--casual .inbox-intake-actions {
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .inbox-intake-actions .primary-action,
@@ -8019,7 +8092,7 @@ button.home-fact-row:focus-visible {
 }
 
 .inbox-intake-technical {
-  grid-column: 1 / -1;
+  grid-area: technical;
   color: var(--text-soft);
   font-size: 0.72rem;
 }
@@ -8323,6 +8396,51 @@ button.home-fact-row:focus-visible {
   border: 1px solid var(--line);
   color: var(--text-soft);
   font-size: 0.72rem;
+}
+
+.downloads-watch-casual-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.downloads-watch-details,
+.downloads-lane-history,
+.downloads-casual-signals {
+  display: grid;
+  gap: 0.42rem;
+}
+
+.downloads-watch-details > summary,
+.downloads-lane-history > summary,
+.downloads-casual-signals > summary {
+  width: fit-content;
+  color: var(--text-soft);
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.downloads-watch-details .path-card {
+  overflow-wrap: anywhere;
+}
+
+.downloads-lane-history {
+  padding-top: 0.35rem;
+}
+
+.downloads-lane-history-list {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.downloads-casual-signals[open] {
+  padding-top: 0.15rem;
+}
+
+.downloads-casual-signals .downloads-signal-strip {
+  margin-bottom: 0.2rem;
 }
 
 .downloads-lane-button-hint {
@@ -8938,9 +9056,9 @@ button.home-fact-row:focus-visible {
 .downloads-signal-card {
   display: grid;
   gap: 0.18rem;
-  padding: 0.56rem 0.62rem 0.56rem 0.78rem;
+  padding: 0.56rem 0.62rem;
   border: 1px solid color-mix(in srgb, var(--line) 86%, transparent);
-  border-left: 3px solid var(--line);
+  border-left-width: 1px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.022), rgba(255, 255, 255, 0.012)),
     transparent;
@@ -10446,6 +10564,10 @@ button.home-fact-row:focus-visible {
 
   .inbox-intake-summary {
     grid-template-columns: 1fr;
+    grid-template-areas:
+      "primary"
+      "overview"
+      "technical";
     align-items: stretch;
   }
 

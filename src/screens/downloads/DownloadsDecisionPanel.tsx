@@ -82,6 +82,20 @@ export function DownloadsDecisionPanel({
     !fileActionsBlocked && Boolean(primaryActionLabel && onPrimaryAction);
   const showSecondaryAction =
     !fileActionsBlocked && Boolean(secondaryActionLabel && onSecondaryAction);
+  const signalCards = (
+    <div className="downloads-signal-strip">
+      {signals.map((signal) => (
+        <div
+          key={signal.id}
+          className={`downloads-signal-card downloads-signal-card-${signal.tone}`}
+        >
+          <span className="downloads-signal-label">{signal.label}</span>
+          <strong>{signal.title}</strong>
+          <span>{signal.body}</span>
+        </div>
+      ))}
+    </div>
+  );
 
   return (
     <div className="downloads-decision-panel">
@@ -124,18 +138,12 @@ export function DownloadsDecisionPanel({
       )}
 
       {signals.length ? (
-        <div className="downloads-signal-strip">
-          {signals.map((signal) => (
-            <div
-              key={signal.id}
-              className={`downloads-signal-card downloads-signal-card-${signal.tone}`}
-            >
-              <span className="downloads-signal-label">{signal.label}</span>
-              <strong>{signal.title}</strong>
-              <span>{signal.body}</span>
-            </div>
-          ))}
-        </div>
+        userView === "beginner" ? (
+          <details className="downloads-casual-signals">
+            <summary>Why this needs a look ({signals.length})</summary>
+            {signalCards}
+          </details>
+        ) : signalCards
       ) : null}
 
       <m.section

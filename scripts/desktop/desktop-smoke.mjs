@@ -869,6 +869,61 @@ async function verifyHomeLayoutFlow(driver) {
   }
 }
 
+async function verifyNewStuffCasualLayout(driver) {
+  await driver.executeScript(
+    "localStorage.setItem('simsuite:casual:downloads-tour-dismissed', 'true')",
+  );
+  await clickButton(driver, "New Stuff");
+  await waitForText(driver, "Review new downloads and imported batches", 30000);
+
+  const layout = await driver.executeScript(() => {
+    const summary = document.querySelector(".inbox-intake-summary");
+    const primary = summary?.querySelector(".inbox-intake-primary");
+    const overview = summary?.querySelector(".inbox-intake-overview");
+    const primaryAction = summary?.querySelectorAll(".inbox-intake-actions > .primary-action");
+    const folderDetails = document.querySelector(".downloads-watch-details");
+    const pastLanes = document.querySelector(".downloads-lane-history");
+    const bounds = (element) => {
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    };
+    return {
+      summary: bounds(summary),
+      primary: bounds(primary),
+      overview: bounds(overview),
+      primaryActionCount: primaryAction?.length ?? 0,
+      folderDetailsOpen: folderDetails?.open ?? false,
+      pastLanesOpen: pastLanes?.open ?? false,
+    };
+  });
+  console.log(`NEW_STUFF_CASUAL_GEOMETRY ${JSON.stringify(layout)}`);
+
+  if (!layout.summary || !layout.primary || !layout.overview) {
+    throw new Error("New Stuff Casual summary zones did not render.");
+  }
+  const zonesOverlap = !(
+    layout.primary.right <= layout.overview.left + 2 ||
+    layout.primary.left >= layout.overview.right - 2 ||
+    layout.primary.bottom <= layout.overview.top + 2 ||
+    layout.primary.top >= layout.overview.bottom - 2
+  );
+  if (zonesOverlap) {
+    throw new Error("New Stuff's primary and overview zones overlap.");
+  }
+  if (layout.primaryActionCount !== 1) {
+    throw new Error(`Expected one Casual primary action, found ${layout.primaryActionCount}.`);
+  }
+  if (layout.folderDetailsOpen || layout.pastLanesOpen) {
+    throw new Error("Casual folder/history details must start collapsed.");
+  }
+
+  await clickButton(driver, "Review items");
+  const activeLane = await driver.findElement(By.css(".downloads-lane-button.is-active"));
+  const activeLaneLabel = await activeLane.getText();
+  console.log(`NEW_STUFF_CASUAL_PRIMARY_ACTION active=${activeLaneLabel.replace(/\s+/g, " ").trim()}`);
+}
+
 async function run() {
   const appPath = resolveAppPath();
   const session = loadDriverSession();
@@ -908,8 +963,9 @@ async function run() {
     await waitForText(driver, "Start here", 60000);
     await driver.sleep(900);
     await verifyHomeLayoutFlow(driver);
+    await verifyNewStuffCasualLayout(driver);
 
-    // The geometry check uses Casual mode (the screenshot's affected mode).
+    // The geometry checks use Casual mode (the screenshot's affected mode).
     // Restore the normal smoke mode so the Downloads tour does not interrupt
     // the established intake-flow assertions below.
     await driver.executeScript("localStorage.setItem('simsuite:user-view', 'seasoned')");
