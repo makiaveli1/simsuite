@@ -207,141 +207,147 @@ export function LibraryTopStrip({
         </label>
 
         <div className="library-toolbar-actions library-command-actions">
-          <div className="library-sort-control" aria-label="Sort library">
-            <ArrowUpDown size={13} strokeWidth={2} />
-            <select
-              value={sortBy}
-              onChange={(event) => onSortByChange(event.target.value as SortField)}
-              aria-label="Sort by"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* ── Items per page — sits with layout controls, not filters ── */}
-          <div className="library-page-size-control" aria-label="Items per page">
-            <select
-              value={pageSize}
-              onChange={(event) => onPageSizeChange(Number(event.target.value))}
-              aria-label="Items per page"
-            >
-              {[50, 100, 250, 500].map((n) => (
-                <option key={n} value={n}>{n}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="library-view-toggle" role="group" aria-label="View mode">
-            <button
-              type="button"
-              className={`library-view-btn${viewMode === "grid" ? " is-active" : ""}`}
-              onClick={() => onViewModeChange("grid")}
-              aria-label="Grid view"
-              aria-pressed={viewMode === "grid"}
-            >
-              <Grid3X3 size={15} strokeWidth={2} />
-            </button>
-            <button
-              type="button"
-              className={`library-view-btn${viewMode === "list" ? " is-active" : ""}`}
-              onClick={() => onViewModeChange("list")}
-              aria-label="List view"
-              aria-pressed={viewMode === "list"}
-            >
-              <LayoutList size={15} strokeWidth={2} />
-            </button>
-            <button
-              type="button"
-              className={`library-view-btn${viewMode === "folders" ? " is-active" : ""}`}
-              onClick={() => onViewModeChange("folders")}
-              aria-label="Folders view"
-              aria-pressed={viewMode === "folders"}
-            >
-              <Folder size={15} strokeWidth={2} />
-            </button>
-          </div>
-
-          {/* ── Grid card size — continuous rail with visible handle ── */}
-          {viewMode === "grid" && (
-            <div className="library-density-rail" role="group" aria-label="Grid card size">
-              <span className="density-rail-label">Size</span>
-              <Grid3X3
-                size={12}
-                strokeWidth={1.8}
-                className="density-rail-icon density-rail-icon--small"
-                aria-hidden="true"
-              />
-              <div className="density-rail-track" style={densityStyle}>
-                <div className="density-rail-fill" aria-hidden="true" />
-                <span className="density-rail-thumb" aria-hidden="true">
-                  <span />
-                </span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={normalizedDensity}
-                  onChange={(event) => onDensityChange(clampDensity(Number(event.target.value)))}
-                  className="density-rail-slider"
-                  aria-label="Grid card size"
-                  aria-valuetext={`${Math.round(normalizedDensity)} percent card size`}
-                />
-              </div>
-              <Grid3X3
-                size={16}
-                strokeWidth={1.8}
-                className="density-rail-icon density-rail-icon--large"
-                aria-hidden="true"
-              />
+          {/* UX plan U6b: controls group by job. Organize (sort + filters)
+              leads; layout and view settings follow, separated by a divider. */}
+          <div className="library-strip-zone" role="group" aria-label="Sort and filters">
+            <div className="library-sort-control" aria-label="Sort library">
+              <ArrowUpDown size={13} strokeWidth={2} />
+              <select
+                value={sortBy}
+                onChange={(event) => onSortByChange(event.target.value as SortField)}
+                aria-label="Sort by"
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
             </div>
-          )}
 
-          <button
-            type="button"
-            className={`library-filter-toggle${filtersExpanded ? " is-open" : ""}${activeFilterBadgeCount > 0 ? " has-active-filters" : ""}`}
-            onClick={toggleFiltersExpanded}
-            aria-expanded={filtersExpanded}
-            aria-controls={filterPanelId}
-            aria-label={`${filtersExpanded ? "Hide" : "Show"} filters${activeFilterBadgeCount > 0 ? `, ${activeFilterBadgeCount} active` : ""}`}
-          >
-            <SlidersHorizontal size={13} strokeWidth={2} aria-hidden="true" />
-            Filters
-            {activeFilterBadgeCount > 0 ? (
-              <span className="library-filter-toggle__badge">{activeFilterBadgeCount}</span>
-            ) : null}
-            <ChevronDown
-              size={12}
-              strokeWidth={2}
-              className="library-filter-toggle__caret"
-              aria-hidden="true"
-            />
-          </button>
-
-          {filtersExpanded && flags.showAdvancedFilters ? (
             <button
-              ref={filterButtonRef}
               type="button"
-              className={`library-advanced-btn${drawerOpen ? " is-active" : ""}`}
-              onClick={onDrawerToggle}
-              aria-expanded={drawerOpen}
-              aria-controls="library-filter-drawer"
+              className={`library-filter-toggle${filtersExpanded ? " is-open" : ""}${activeFilterBadgeCount > 0 ? " has-active-filters" : ""}`}
+              onClick={toggleFiltersExpanded}
+              aria-expanded={filtersExpanded}
+              aria-controls={filterPanelId}
+              aria-label={`${filtersExpanded ? "Hide" : "Show"} filters${activeFilterBadgeCount > 0 ? `, ${activeFilterBadgeCount} active` : ""}`}
             >
-              <SlidersHorizontal size={13} strokeWidth={2} />
-              Advanced
-              {drawerFilterCount > 0 ? (
-                <span className="active-badge">{drawerFilterCount}</span>
+              <SlidersHorizontal size={13} strokeWidth={2} aria-hidden="true" />
+              Filters
+              {activeFilterBadgeCount > 0 ? (
+                <span className="library-filter-toggle__badge">{activeFilterBadgeCount}</span>
               ) : null}
               <ChevronDown
                 size={12}
                 strokeWidth={2}
-                className={`library-advanced-btn__caret${drawerOpen ? " is-open" : ""}`}
+                className="library-filter-toggle__caret"
                 aria-hidden="true"
               />
             </button>
-          ) : null}
+
+            {filtersExpanded && flags.showAdvancedFilters ? (
+              <button
+                ref={filterButtonRef}
+                type="button"
+                className={`library-advanced-btn${drawerOpen ? " is-active" : ""}`}
+                onClick={onDrawerToggle}
+                aria-expanded={drawerOpen}
+                aria-controls="library-filter-drawer"
+              >
+                <SlidersHorizontal size={13} strokeWidth={2} />
+                Advanced
+                {drawerFilterCount > 0 ? (
+                  <span className="active-badge">{drawerFilterCount}</span>
+                ) : null}
+                <ChevronDown
+                  size={12}
+                  strokeWidth={2}
+                  className={`library-advanced-btn__caret${drawerOpen ? " is-open" : ""}`}
+                  aria-hidden="true"
+                />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="library-strip-zone" role="group" aria-label="Layout and view">
+            {/* ── Items per page — sits with layout controls, not filters ── */}
+            <div className="library-page-size-control" aria-label="Items per page">
+              <select
+                value={pageSize}
+                onChange={(event) => onPageSizeChange(Number(event.target.value))}
+                aria-label="Items per page"
+              >
+                {[50, 100, 250, 500].map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="library-view-toggle" role="group" aria-label="View mode">
+              <button
+                type="button"
+                className={`library-view-btn${viewMode === "grid" ? " is-active" : ""}`}
+                onClick={() => onViewModeChange("grid")}
+                aria-label="Grid view"
+                aria-pressed={viewMode === "grid"}
+              >
+                <Grid3X3 size={15} strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                className={`library-view-btn${viewMode === "list" ? " is-active" : ""}`}
+                onClick={() => onViewModeChange("list")}
+                aria-label="List view"
+                aria-pressed={viewMode === "list"}
+              >
+                <LayoutList size={15} strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                className={`library-view-btn${viewMode === "folders" ? " is-active" : ""}`}
+                onClick={() => onViewModeChange("folders")}
+                aria-label="Folders view"
+                aria-pressed={viewMode === "folders"}
+              >
+                <Folder size={15} strokeWidth={2} />
+              </button>
+            </div>
+
+            {/* ── Grid card size — continuous rail with visible handle ── */}
+            {viewMode === "grid" && (
+              <div className="library-density-rail" role="group" aria-label="Grid card size">
+                <span className="density-rail-label">Size</span>
+                <Grid3X3
+                  size={12}
+                  strokeWidth={1.8}
+                  className="density-rail-icon density-rail-icon--small"
+                  aria-hidden="true"
+                />
+                <div className="density-rail-track" style={densityStyle}>
+                  <div className="density-rail-fill" aria-hidden="true" />
+                  <span className="density-rail-thumb" aria-hidden="true">
+                    <span />
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={normalizedDensity}
+                    onChange={(event) => onDensityChange(clampDensity(Number(event.target.value)))}
+                    className="density-rail-slider"
+                    aria-label="Grid card size"
+                    aria-valuetext={`${Math.round(normalizedDensity)} percent card size`}
+                  />
+                </div>
+                <Grid3X3
+                  size={16}
+                  strokeWidth={1.8}
+                  className="density-rail-icon density-rail-icon--large"
+                  aria-hidden="true"
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

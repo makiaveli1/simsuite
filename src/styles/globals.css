@@ -7860,6 +7860,29 @@ button.home-fact-row:focus-visible {
   outline-offset: 1px;
 }
 
+/* UX plan U6b: My Mods toolbar zones + segmented lens strip. */
+.library-strip-zone {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  min-width: 0;
+}
+
+.library-strip-zone + .library-strip-zone {
+  padding-left: 0.62rem;
+  border-left: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.library-lens-segment .segment-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.library-lenses {
+  padding: 0.4rem 0;
+}
+
 .downloads-shell {
   grid-template-rows: auto auto minmax(0, 1fr);
   min-height: 0;
