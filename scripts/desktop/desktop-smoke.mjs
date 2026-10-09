@@ -838,6 +838,37 @@ async function verifyLibraryWatchSaveClear(driver, genericWatchFile) {
   }
 }
 
+async function verifyHomeLayoutFlow(driver) {
+  const layout = await driver.executeScript(() => {
+    const phase = document.querySelector(".home-phase0-guide");
+    const cta = document.querySelector(".casual-home-cta-card");
+    const modules = document.querySelector(".home-module-stack");
+    const rect = (element) => {
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, clientHeight: element.clientHeight, scrollHeight: element.scrollHeight };
+    };
+    return { phase: rect(phase), cta: rect(cta), modules: rect(modules) };
+  });
+  console.log(`HOME_LAYOUT_GEOMETRY ${JSON.stringify(layout)}`);
+
+  if (!layout.phase) {
+    throw new Error("Home layout check could not find the Start Here panel.");
+  }
+  if (layout.phase.scrollHeight > layout.phase.clientHeight + 3) {
+    throw new Error(
+      `Start Here content overflows its own panel: ${layout.phase.scrollHeight}px content in ${layout.phase.clientHeight}px.`,
+    );
+  }
+  if (layout.cta && layout.phase.bottom > layout.cta.top + 2) {
+    throw new Error("The Downloads attention card overlaps the Start Here panel.");
+  }
+  const previousBottom = layout.cta?.bottom ?? layout.phase.bottom;
+  if (layout.modules && previousBottom > layout.modules.top + 2) {
+    throw new Error("The Home modules overlap the preceding Home section.");
+  }
+}
+
 async function run() {
   const appPath = resolveAppPath();
   const session = loadDriverSession();
@@ -870,6 +901,20 @@ async function run() {
 
   try {
     await waitForAnyText(driver, ["HOME", "MY MODS", "NEW STUFF", "SETTINGS"], 60000);
+
+    // Reproduce the user's Casual-mode Home layout before exercising flows.
+    await driver.executeScript("localStorage.setItem('simsuite:user-view', 'casual')");
+    await driver.navigate().refresh();
+    await waitForText(driver, "Start here", 60000);
+    await driver.sleep(900);
+    await verifyHomeLayoutFlow(driver);
+
+    // The geometry check uses Casual mode (the screenshot's affected mode).
+    // Restore the normal smoke mode so the Downloads tour does not interrupt
+    // the established intake-flow assertions below.
+    await driver.executeScript("localStorage.setItem('simsuite:user-view', 'seasoned')");
+    await driver.navigate().refresh();
+    await waitForAnyText(driver, ["HOME", "MY MODS", "NEW STUFF", "SETTINGS"], 30000);
 
     await clickButton(driver, "New Stuff");
     await waitForText(driver, "New Stuff");

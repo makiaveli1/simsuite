@@ -12387,15 +12387,17 @@ button.home-fact-row:focus-visible {
 .home-hub-screen {
   height: 100%;
   min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .home-hub-shell {
-  display: grid;
-  grid-template-rows: auto minmax(280px, auto) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: clamp(0.75rem, 1vw, 1rem);
   width: min(1560px, 100%);
-  height: 100%;
-  min-height: 0;
+  height: auto;
+  min-height: 100%;
   margin: 0 auto;
   padding: clamp(0.55rem, 1vw, 1rem);
 }
@@ -14208,6 +14210,19 @@ select:focus-visible {
   gap: 0.5rem;
   grid-template-columns: unset;
   flex: 1 1 0;
+  min-height: 0;
+}
+
+/* UX plan U6a regression fix: variable Home sections stay in normal flow;
+   the fixed-height workbench sizing must not compress Start Here. */
+.screen-shell.home-hub-screen .home-module-stack {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.screen-shell.home-hub-screen .home-module-band {
+  flex: 0 0 auto;
   min-height: 0;
 }
 
