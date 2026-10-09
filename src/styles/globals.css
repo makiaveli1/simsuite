@@ -7243,6 +7243,48 @@ h2,
   text-transform: uppercase;
 }
 
+/* UX plan U6d: optional tuning is progressive disclosure in Casual. */
+.organize-casual-advanced {
+  display: grid;
+  gap: 0.62rem;
+  padding-top: 0.62rem;
+  border-top: 1px solid var(--line);
+}
+
+.organize-casual-advanced > summary {
+  width: fit-content;
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.organize-casual-advanced-body {
+  display: grid;
+  gap: 0.82rem;
+  min-width: 0;
+}
+
+.organize-casual-advanced-body .organize-folder-profile,
+.organize-casual-advanced-body .organize-context-trail {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.organize-casual-advanced-body .organize-context-trail {
+  padding-top: 0.72rem;
+  border-top: 1px solid var(--line);
+}
+
+.organize-plan-empty .secondary-action {
+  margin-top: 0.25rem;
+}
+
+.organize-plan-layout {
+  gap: clamp(0.85rem, 1.2vw, 1.2rem);
+}
+
 .organize-plan-empty {
   display: grid;
   justify-items: center;

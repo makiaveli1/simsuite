@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { m } from "motion/react";
 import {
@@ -334,6 +334,7 @@ interface PlanResultProps {
   isSavingPlan: boolean;
   saveErrorMessage: string | null;
   onSavePreviewPlan: () => void;
+  onFocusScope: () => void;
 }
 
 function PlanResult({
@@ -344,6 +345,7 @@ function PlanResult({
   isSavingPlan,
   saveErrorMessage,
   onSavePreviewPlan,
+  onFocusScope,
 }: PlanResultProps) {
   const groupedItems = useMemo(
     () => groupItemsByBucket(plan?.items ?? []),
@@ -366,6 +368,9 @@ function PlanResult({
         <AlertCircle size={24} />
         <h3>Could not generate preview plan</h3>
         <p>{errorMessage}</p>
+        <button type="button" className="secondary-action" onClick={onFocusScope}>
+          Review folder scope
+        </button>
       </section>
     );
   }
@@ -380,6 +385,9 @@ function PlanResult({
           show review items, reasons, and caveats before any file-changing
           workflow exists.
         </p>
+        <button type="button" className="secondary-action" onClick={onFocusScope}>
+          Review folder scope
+        </button>
       </section>
     );
   }
@@ -464,6 +472,9 @@ function PlanResult({
             SimSuite did not find enough bounded file data for a review plan.
             No files changed.
           </p>
+          <button type="button" className="secondary-action" onClick={onFocusScope}>
+            Adjust folder scope
+          </button>
         </section>
       ) : (
         <div className="organize-plan-bucket-list">
@@ -530,6 +541,7 @@ export function OrganizeScreen({
   const [categoryFoldersEnabled, setCategoryFoldersEnabled] = useState(false);
   const [maxDepth, setMaxDepth] = useState<number | null>(null);
   const [exclusionPatterns, setExclusionPatterns] = useState("");
+  const folderPathInputRef = useRef<HTMLInputElement>(null);
 
   const folderConfig = useMemo(
     () =>
@@ -737,6 +749,8 @@ export function OrganizeScreen({
               <label className="organize-plan-field">
                 <span>Folder path</span>
                 <input
+                  ref={folderPathInputRef}
+                  id="organize-folder-path"
                   aria-label="Folder path"
                   value={folderPath}
                   onChange={(event) => setFolderPath(event.target.value)}
@@ -769,6 +783,12 @@ export function OrganizeScreen({
               <span>Include nested folders</span>
             </label>
 
+            <details
+              className="organize-casual-advanced"
+              open={userView !== "beginner"}
+            >
+              <summary>Optional folder and evidence settings</summary>
+              <div className="organize-casual-advanced-body">
             <section className="organize-folder-profile" aria-label="Apply plan folder profile">
               <div className="organize-folder-profile-heading">
                 <div>
@@ -876,6 +896,8 @@ export function OrganizeScreen({
                 ))}
               </div>
             </section>
+              </div>
+            </details>
 
             <div className="organize-next-step-actions">
               <button
@@ -931,6 +953,7 @@ export function OrganizeScreen({
               isSavingPlan={isSavingPlan}
               saveErrorMessage={saveErrorMessage}
               onSavePreviewPlan={handleSavePreviewPlan}
+              onFocusScope={() => folderPathInputRef.current?.focus()}
             />
           </div>
         </section>

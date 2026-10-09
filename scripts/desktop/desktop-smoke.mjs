@@ -924,6 +924,46 @@ async function verifyNewStuffCasualLayout(driver) {
   console.log(`NEW_STUFF_CASUAL_PRIMARY_ACTION active=${activeLaneLabel.replace(/\s+/g, " ").trim()}`);
 }
 
+async function verifyOrganizeCasualLayout(driver) {
+  await clickButton(driver, "Tidy Up");
+  await waitForText(driver, "Review suggested organization plans", 30000);
+
+  const layout = await driver.executeScript(() => {
+    const advanced = document.querySelector(".organize-casual-advanced");
+    const controls = document.querySelector(".organize-plan-controls");
+    const results = document.querySelector(".organize-plan-panel");
+    const bounds = (element) => {
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    };
+    return {
+      advancedOpen: advanced?.open ?? null,
+      advancedSummary: advanced?.querySelector("summary")?.textContent?.trim() ?? null,
+      controls: bounds(controls),
+      results: bounds(results),
+      emptyAction: Boolean(document.querySelector(".organize-plan-empty button")),
+    };
+  });
+  console.log(`TIDY_UP_CASUAL_GEOMETRY ${JSON.stringify(layout)}`);
+
+  if (layout.advancedOpen !== false) {
+    throw new Error("Casual Tidy Up advanced folder/evidence options must start folded.");
+  }
+  if (!layout.emptyAction || !layout.controls || !layout.results) {
+    throw new Error("Casual Tidy Up must show scope controls and an empty-state next action.");
+  }
+  if (layout.controls.right > layout.results.left + 2) {
+    throw new Error("Tidy Up scope controls and plan result panel overlap.");
+  }
+
+  await clickButton(driver, "Review folder scope");
+  const focusedId = await driver.executeScript("return document.activeElement?.id ?? ''");
+  if (focusedId !== "organize-folder-path") {
+    throw new Error(`Empty-state scope action did not focus the folder field (focused=${focusedId}).`);
+  }
+}
+
 async function run() {
   const appPath = resolveAppPath();
   const session = loadDriverSession();
@@ -964,6 +1004,7 @@ async function run() {
     await driver.sleep(900);
     await verifyHomeLayoutFlow(driver);
     await verifyNewStuffCasualLayout(driver);
+    await verifyOrganizeCasualLayout(driver);
 
     // The geometry checks use Casual mode (the screenshot's affected mode).
     // Restore the normal smoke mode so the Downloads tour does not interrupt

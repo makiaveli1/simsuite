@@ -14,6 +14,7 @@ import type {
   PersistedApplyPlan,
   GenerateSortingPreviewPlanResult,
   StagingPlan,
+  UserView,
 } from "../lib/types";
 
 vi.mock("../lib/api", () => ({
@@ -629,13 +630,13 @@ const tokenReceipt: ApplyPlanConfirmationTokenReceipt = {
   ],
 };
 
-function renderOrganize() {
+function renderOrganize(userView: UserView = "standard") {
   return render(
     <OrganizeScreen
       refreshVersion={0}
       onNavigate={() => {}}
       onDataChanged={() => {}}
-      userView="standard"
+      userView={userView}
     />,
   );
 }
@@ -676,8 +677,10 @@ it("renders Organize as a preview-only planning workspace", () => {
   expect(screen.getByRole("tab", { name: /Pending batches/i })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Generate preview/i })).toBeEnabled();
   expect(screen.getByRole("button", { name: /Saved plans/i })).toBeEnabled();
-  expect(screen.getByRole("button", { name: /Open Library/i })).toBeEnabled();
   expect(screen.getByText(/No generated plan yet/i)).toBeInTheDocument();
+  const scopeAction = screen.getByRole("button", { name: /Review folder scope/i });
+  fireEvent.click(scopeAction);
+  expect(screen.getByLabelText("Folder path")).toHaveFocus();
 
   expect(enabledButtonLabels()).not.toEqual(
     expect.arrayContaining([
@@ -686,6 +689,19 @@ it("renders Organize as a preview-only planning workspace", () => {
       ),
     ]),
   );
+});
+
+it("keeps Casual folder and context options behind one disclosure (UX plan U6d)", () => {
+  renderOrganize("beginner");
+
+  const advanced = screen.getByText(/Optional folder and evidence settings/i).closest("details")!;
+  expect(advanced.open).toBe(false);
+  expect(screen.getByLabelText(/Use custom folders/i)).not.toBeVisible();
+  expect(screen.getByText(/Library paths and package metadata feed destination suggestions/i)).not.toBeVisible();
+
+  fireEvent.click(screen.getByText(/Optional folder and evidence settings/i));
+  expect(screen.getByLabelText(/Use custom folders/i)).toBeVisible();
+  expect(screen.getByText(/Library paths and package metadata feed destination suggestions/i)).toBeVisible();
 });
 
 it("shows pending plans inside Organize without exposing file-changing actions", async () => {
