@@ -7556,6 +7556,58 @@ h2,
   font-size: 0.74rem;
 }
 
+.readiness-check-rows {
+  display: grid;
+  gap: 0.42rem;
+  margin-top: 0.6rem;
+}
+
+.readiness-check-row {
+  display: grid;
+  grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: baseline;
+  font-size: 0.78rem;
+  line-height: 1.42;
+  padding: 0.42rem 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--accent-line) 40%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-line) 14%, transparent);
+}
+
+.readiness-check-row-label {
+  flex: none;
+  color: var(--text);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.readiness-check-row-fact {
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.readiness-verdict {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.readiness-technical-proof {
+  display: grid;
+  gap: 0.28rem;
+  margin-top: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border-left: 2px solid color-mix(in srgb, var(--accent-line) 62%, transparent);
+  font-size: 0.72rem;
+  font-family: var(--mono-font, monospace);
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
 .downloads-shell {
   grid-template-rows: auto auto minmax(0, 1fr);
   min-height: 0;

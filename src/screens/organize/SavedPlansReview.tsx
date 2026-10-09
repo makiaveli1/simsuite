@@ -576,6 +576,261 @@ function ValidationItemCard({
   );
 }
 
+// UX plan U2: statuses that mark a source problem in the readiness summary.
+const SOURCE_PROBLEM_STATUSES: ReadonlySet<ApplyPlanValidationStatus> = new Set([
+  "stale_source",
+  "missing_source",
+  "missing_source_root",
+  "unsafe_source",
+]);
+
+// UX plan U2: statuses that mark a destination problem in the readiness summary.
+const DESTINATION_PROBLEM_STATUSES: ReadonlySet<ApplyPlanValidationStatus> =
+  new Set([
+    "missing_destination_root",
+    "unsafe_destination",
+    "destination_exists",
+    "unsupported_cross_root",
+  ]);
+
+function ReadinessCheckSection({
+  plan,
+  validationPreview,
+  validationLoading,
+  validationError,
+  dryRunPreview,
+  dryRunLoading,
+  dryRunError,
+  operationPreview,
+  operationLoading,
+  operationError,
+  tokenReceipt,
+  onRunFullCheck,
+}: {
+  plan: PersistedApplyPlan;
+  validationPreview: ApplyPlanValidationPreview | null;
+  validationLoading: boolean;
+  validationError: string | null;
+  dryRunPreview: ApplyPlanDryRunPreview | null;
+  dryRunLoading: boolean;
+  dryRunError: string | null;
+  operationPreview: ApplyPlanOperationPreview | null;
+  operationLoading: boolean;
+  operationError: string | null;
+  tokenReceipt: ApplyPlanConfirmationTokenReceipt | null;
+  onRunFullCheck: (planId: number) => void;
+}) {
+  const [showTechnicalProof, setShowTechnicalProof] = useState(false);
+  const anyLoading = validationLoading || dryRunLoading || operationLoading;
+  const anyError = Boolean(validationError || dryRunError || operationError);
+
+  const totalItems = validationPreview?.items.length ?? 0;
+  const sourceProblems =
+    validationPreview?.items.filter((item) =>
+      SOURCE_PROBLEM_STATUSES.has(item.validationStatus),
+    ).length ?? 0;
+  const destinationProblems =
+    validationPreview?.items.filter((item) =>
+      DESTINATION_PROBLEM_STATUSES.has(item.validationStatus),
+    ).length ?? 0;
+  const reviewCount = validationPreview
+    ? validationPreview.summary.blockedItems +
+      validationPreview.summary.reviewOnlyItems
+    : 0;
+  const backupCount =
+    dryRunPreview?.summary.backupRequiredItems ??
+    operationPreview?.summary.backupRequiredItems ??
+    0;
+  const backupsChecked = Boolean(dryRunPreview || operationPreview);
+
+  const checkedAt =
+    validationPreview?.checkedAt ??
+    dryRunPreview?.checkedAt ??
+    operationPreview?.checkedAt ??
+    null;
+
+  let verdict: string;
+  if (!validationPreview) {
+    verdict = "Run the full check to see where this plan stands.";
+  } else if (validationPreview.status === "valid_preview_only") {
+    verdict = "Ready to preview - not ready to move files yet.";
+  } else {
+    const attention =
+      validationPreview.summary.blockedItems +
+      validationPreview.summary.reviewOnlyItems +
+      validationPreview.summary.conflictItems;
+    verdict =
+      attention > 0
+        ? `Needs your decision - ${attention} item${
+            attention === 1 ? "" : "s"
+          } need${attention === 1 ? "s" : ""} attention.`
+        : "Needs your decision - see the areas above.";
+  }
+
+  return (
+    <section className="validation-preview-panel" aria-label="Readiness check">
+      <div className="validation-preview-header">
+        <div>
+          <div className="eyebrow">Readiness check</div>
+          <h4>Is this plan ready?</h4>
+          <p>
+            One check summarizes sources, destinations, backups, review work,
+            and plan identity. The detail panels below keep every proof.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="secondary-action"
+          disabled={anyLoading}
+          onClick={() => onRunFullCheck(plan.id)}
+        >
+          {anyLoading ? (
+            <>
+              <LoaderCircle size={16} className="spin" />
+              Checking
+            </>
+          ) : (
+            <>
+              <ListChecks size={16} />
+              Run full check
+            </>
+          )}
+        </button>
+      </div>
+
+      <div className="validation-preview-safety-strip">
+        <ShieldCheck size={16} />
+        <strong>No files changed</strong>
+        <span>
+          The readiness check is read-only. It never authorizes file
+          changes, and future confirmation stays blocked.
+        </span>
+      </div>
+
+      <div className="readiness-check-rows" aria-label="Readiness areas">
+        <div className="readiness-check-row">
+          <span className="readiness-check-row-label">Sources</span>
+          <span className="readiness-check-row-fact">
+            {!validationPreview
+              ? "Not checked yet - run the full check."
+              : sourceProblems > 0
+                ? `${sourceProblems} of ${totalItems} sources need attention - see validation results below.`
+                : totalItems > 0
+                  ? `${totalItems} of ${totalItems} sources still present and unchanged.`
+                  : "This plan has no items."}
+          </span>
+        </div>
+        <div className="readiness-check-row">
+          <span className="readiness-check-row-label">Destinations</span>
+          <span className="readiness-check-row-fact">
+            {!validationPreview
+              ? "Not checked yet - run the full check."
+              : destinationProblems > 0
+                ? `${destinationProblems} of ${totalItems} destinations need attention - see validation results below.`
+                : totalItems > 0
+                  ? `${totalItems} of ${totalItems} destinations free and inside your folders.`
+                  : "This plan has no items."}
+          </span>
+        </div>
+        <div className="readiness-check-row">
+          <span className="readiness-check-row-label">Backups</span>
+          <span className="readiness-check-row-fact">
+            {!backupsChecked
+              ? "Not checked yet - run the full check."
+              : backupCount > 0
+                ? `${backupCount} file${
+                    backupCount === 1 ? "" : "s"
+                  } need${backupCount === 1 ? "s" : ""} backup proof first - backups are not supported yet.`
+                : "No backup blockers in the latest rehearsal."}
+          </span>
+        </div>
+        <div className="readiness-check-row">
+          <span className="readiness-check-row-label">Review</span>
+          <span className="readiness-check-row-fact">
+            {!validationPreview
+              ? "Not checked yet - run the full check."
+              : reviewCount > 0
+                ? `${reviewCount} file${
+                    reviewCount === 1 ? "" : "s"
+                  } need${reviewCount === 1 ? "s" : ""} your decision - see the details below.`
+                : "No review blockers found in validation."}
+          </span>
+        </div>
+        <div className="readiness-check-row">
+          <span className="readiness-check-row-label">Integrity</span>
+          <span className="readiness-check-row-fact">
+            {plan.planHash
+              ? `Plan hash recorded${
+                  plan.planHashAlgorithm && plan.planHashVersion
+                    ? ` (${plan.planHashAlgorithm}, ${plan.planHashVersion})`
+                    : ""
+                }${operationPreview ? ". Operation-set hash recorded." : ""}`
+              : "Legacy draft - no plan hash. Save from a backend preview to get one."}
+          </span>
+        </div>
+      </div>
+
+      <div className="validation-preview-status-row">
+        <p className="readiness-verdict" aria-live="polite">
+          {verdict}
+        </p>
+        {checkedAt ? (
+          <span className="organize-plan-status-chip">
+            Checked {formatDateTime(checkedAt)}
+          </span>
+        ) : null}
+      </div>
+
+      {anyError ? (
+        <div className="staging-result staging-result--warn" role="status">
+          <AlertCircle size={16} />
+          <span>
+            Some checks could not run - see the detail panels below. No files
+            changed.
+          </span>
+        </div>
+      ) : null}
+
+      <button
+        type="button"
+        className="secondary-action"
+        onClick={() => setShowTechnicalProof((open) => !open)}
+      >
+        <ShieldCheck size={16} />
+        {showTechnicalProof ? "Hide technical proof" : "Show technical proof"}
+      </button>
+
+      {showTechnicalProof ? (
+        <div className="readiness-technical-proof" aria-label="Technical proof">
+          <span>
+            Plan hash: {shortenHash(plan.planHash)}
+            {plan.planHashAlgorithm ? ` (${plan.planHashAlgorithm}` : ""}
+            {plan.planHashVersion ? `, ${plan.planHashVersion})` : ""}
+          </span>
+          {operationPreview ? (
+            <span>
+              Operation-set hash: {shortenHash(operationPreview.operationSetHash)}{" "}
+              ({operationPreview.operationSetHashAlgorithm},{" "}
+              {operationPreview.operationSetHashVersion})
+            </span>
+          ) : null}
+          {tokenReceipt ? (
+            <span>
+              Token run record #{tokenReceipt.tokenId}, state{" "}
+              {tokenReceipt.singleUseState}
+              {tokenReceipt.expiresAt
+                ? `, expires ${formatDateTime(tokenReceipt.expiresAt)}`
+                : ""}
+              .
+            </span>
+          ) : null}
+          <span>Bearer token values are never shown.</span>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function ValidationPreviewSection({
   planId,
   preview,
@@ -1950,6 +2205,7 @@ function SavedPlanDetails({
   onCheckValidation,
   onPreviewDryRun,
   onPreviewOperations,
+  onRunFullCheck,
   onIssueToken,
   onSelectRecoveryRun,
   onCancelDraft,
@@ -1982,6 +2238,7 @@ function SavedPlanDetails({
   onCheckValidation: (planId: number) => void;
   onPreviewDryRun: (planId: number) => void;
   onPreviewOperations: (planId: number) => void;
+  onRunFullCheck: (planId: number) => void;
   onIssueToken: (planId: number) => void;
   onSelectRecoveryRun: (runId: number) => void;
   onCancelDraft: () => void;
@@ -2132,6 +2389,21 @@ function SavedPlanDetails({
           </button>
         </div>
       ) : null}
+
+      <ReadinessCheckSection
+        plan={plan}
+        validationPreview={validationPreview}
+        validationLoading={validationLoading}
+        validationError={validationError}
+        dryRunPreview={dryRunPreview}
+        dryRunLoading={dryRunLoading}
+        dryRunError={dryRunError}
+        operationPreview={operationPreview}
+        operationLoading={operationLoading}
+        operationError={operationError}
+        tokenReceipt={tokenReceipt}
+        onRunFullCheck={onRunFullCheck}
+      />
 
       <ValidationPreviewSection
         planId={plan.id}
@@ -2473,6 +2745,14 @@ export function SavedPlansReview({
     }
   };
 
+  const handleRunFullCheck = async (planId: number) => {
+    await Promise.all([
+      handleCheckValidation(planId),
+      handlePreviewDryRun(planId),
+      handlePreviewOperations(planId),
+    ]);
+  };
+
   const handleIssueToken = async (planId: number) => {
     setTokenLoading(true);
     setTokenError(null);
@@ -2656,6 +2936,7 @@ export function SavedPlansReview({
               onCheckValidation={handleCheckValidation}
               onPreviewDryRun={handlePreviewDryRun}
               onPreviewOperations={handlePreviewOperations}
+              onRunFullCheck={handleRunFullCheck}
               onIssueToken={handleIssueToken}
               onSelectRecoveryRun={handleSelectRecoveryRun}
               onCancelDraft={() => setConfirmingCancel(true)}

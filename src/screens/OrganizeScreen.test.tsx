@@ -1384,3 +1384,78 @@ it("shows read-only operation preview and token receipt for saved plans", async 
     ]),
   );
 });
+
+it("summarizes readiness in one section and keeps technical proof behind a toggle", async () => {
+  vi.mocked(api.listSavedApplyPlans).mockResolvedValue([savedPlanSummary]);
+  vi.mocked(api.getApplyPlan).mockResolvedValue(savedPlanDetails);
+  vi.mocked(api.previewApplyPlanValidation).mockResolvedValue(validationPreview);
+  vi.mocked(api.previewApplyPlanDryRun).mockResolvedValue(dryRunPreview);
+  vi.mocked(api.previewApplyPlanOperations).mockResolvedValue(operationPreview);
+  renderOrganize();
+
+  fireEvent.click(screen.getByRole("tab", { name: /Saved plans/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /Review details/i }));
+
+  // UX plan U2: one readiness umbrella answers "is this plan ready?" before
+  // any check runs, and every unchecked row states its next action.
+  expect(await screen.findByText(/Is this plan ready\?/i)).toBeInTheDocument();
+  expect(
+    screen.getByText(/Run the full check to see where this plan stands/i),
+  ).toBeInTheDocument();
+  expect(
+    screen.getAllByText(/Not checked yet - run the full check\./i),
+  ).toHaveLength(4);
+  expect(
+    screen.getByText("Plan hash recorded (sha256, apply_plan_hash_v1)"),
+  ).toBeInTheDocument();
+  // Technical proof stays hidden until the reader asks for it.
+  expect(screen.queryByText(/^Plan hash:/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Bearer token values are never shown/i)).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /Run full check/i }));
+
+  await waitFor(() => {
+    expect(api.previewApplyPlanValidation).toHaveBeenCalledWith({
+      planId: savedPlanSummary.id,
+    });
+    expect(api.previewApplyPlanDryRun).toHaveBeenCalledWith({
+      planId: savedPlanSummary.id,
+    });
+    expect(api.previewApplyPlanOperations).toHaveBeenCalledWith({
+      planId: savedPlanSummary.id,
+    });
+  });
+
+  // The verdict counts blocked, review-only, and conflict items together.
+  expect(
+    await screen.findByText(/Needs your decision - 3 items need attention/i),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/2 of 2 sources still present and unchanged/i),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/1 of 2 destinations need attention/i)).toBeInTheDocument();
+  expect(screen.getByText(/1 file needs backup proof first/i)).toBeInTheDocument();
+  expect(screen.getByText(/2 files need your decision/i)).toBeInTheDocument();
+  expect(screen.getByText(/Operation-set hash recorded\./i)).toBeInTheDocument();
+
+  // Technical proof is opt-in: hashes appear only after the toggle is used.
+  fireEvent.click(screen.getByRole("button", { name: /Show technical proof/i }));
+  expect(await screen.findByText(/^Plan hash:/i)).toBeInTheDocument();
+  expect(screen.getByText(/^Operation-set hash:/i)).toBeInTheDocument();
+  expect(screen.getByText(/Bearer token values are never shown/i)).toBeInTheDocument();
+
+  const readinessBodyText = document.body.textContent ?? "";
+  expect(readinessBodyText).not.toMatch(
+    /ready to apply|safe to move|safe to delete|confirmed safe|ai verified|auto-fix|auto-quarantine|approved/i,
+  );
+  expect(api.issueApplyPlanConfirmationToken).not.toHaveBeenCalled();
+  expect(api.recordApplyPlanResultLog).not.toHaveBeenCalled();
+  expect(api.recordApplyPlanRestoreEntry).not.toHaveBeenCalled();
+  expect(enabledButtonLabels()).not.toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(
+        /apply|restore now|run backup|run restore|move files|clean up|quarantine|delete|fix|auto-sort now|sort automatically|safe to move|safe to delete|ready to apply|proceed to confirmation/i,
+      ),
+    ]),
+  );
+});
