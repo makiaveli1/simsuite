@@ -61,12 +61,16 @@ async function run() {
     .build();
 
   try {
-    await driver.executeScript("localStorage.setItem('simsuite:theme', 'sunroom')");
-    await driver.navigate().refresh();
-    await waitForText(driver, "Start here", 60000);
-    await driver.sleep(1500);
+    for (const theme of ["buildbuy", "sunroom"]) {
+      await driver.executeScript(
+        (selectedTheme) => localStorage.setItem("simsuite:theme", selectedTheme),
+        theme,
+      );
+      await driver.navigate().refresh();
+      await waitForText(driver, "Start here", 60000);
+      await driver.sleep(1000);
 
-    const results = await driver.executeScript((checks) => {
+      const results = await driver.executeScript((checks) => {
       function parse(color) {
         const text = String(color).trim().toLowerCase();
         if (text === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
@@ -108,13 +112,18 @@ async function run() {
         return { r: mix(fg.r, bg.r), g: mix(fg.g, bg.g), b: mix(fg.b, bg.b), a };
       }
       function effectiveBackground(element) {
-        let base = { r: 255, g: 255, b: 255, a: 1 };
+        const ancestors = [];
         let node = element;
-        while (node && node !== document.documentElement) {
-          const color = parse(getComputedStyle(node).backgroundColor);
-          if (color && color.a > 0) base = blend(color, base);
-          if (base.a >= 0.999) break;
+        while (node) {
+          ancestors.push(node);
           node = node.parentElement;
+        }
+        let base = { r: 255, g: 255, b: 255, a: 1 };
+        // Compose from the root surface inward: translucent children blend
+        // over their actual parent, not over a white page.
+        for (const ancestor of ancestors.reverse()) {
+          const color = parse(getComputedStyle(ancestor).backgroundColor);
+          if (color && color.a > 0) base = blend(color, base);
         }
         return base;
       }
@@ -133,12 +142,13 @@ async function run() {
         const ratio = (lighter + 0.05) / (darker + 0.05);
         return { label, selector, ratio: Math.round(ratio * 100) / 100, minimum, ok: ratio >= minimum };
       });
-    }, CHECKS);
+      }, CHECKS);
 
-    console.log(`THEME_CONTRAST_SUNROOM ${JSON.stringify(results)}`);
-    const failures = results.filter((result) => !result.ok);
-    if (failures.length > 0) {
-      throw new Error(`Sunroom contrast below threshold: ${JSON.stringify(failures)}`);
+      console.log(`THEME_CONTRAST_${theme.toUpperCase()} ${JSON.stringify(results)}`);
+      const failures = results.filter((result) => !result.ok);
+      if (failures.length > 0) {
+        throw new Error(`${theme} contrast below threshold: ${JSON.stringify(failures)}`);
+      }
     }
 
     console.log(`Theme contrast smoke passed against ${appPath}`);

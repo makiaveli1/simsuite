@@ -54,7 +54,7 @@ interface DockSectionLayout {
 
 type DockLayoutStore = Record<string, DockSectionLayout>;
 
-const DEFAULT_THEME: UiTheme = "sunroom";
+const DEFAULT_THEME: UiTheme = "buildbuy";
 const DEFAULT_DENSITY: UiDensity = "balanced";
 const DEFAULT_SIDEBAR_WIDTH = 96;
 const DEFAULT_HOME_PRIMARY_WIDTH = 360;

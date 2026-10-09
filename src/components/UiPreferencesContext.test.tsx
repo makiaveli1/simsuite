@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { UiPreferencesProvider, useUiPreferences } from "./UiPreferencesContext";
 
-// Warm-light redesign: fresh installs open in Sunroom; a stored theme
-// choice always wins over the default.
+// Fresh installs open in the owner's preferred Build/Buy warm brass theme;
+// a stored choice (including Sunroom) always wins over the default.
 
 function ThemeProbe() {
   const { theme } = useUiPreferences();
@@ -28,11 +28,16 @@ afterEach(() => {
   globalThis.localStorage?.clear();
 });
 
-it("defaults fresh installs to the warm-light Sunroom theme", () => {
-  expect(renderTheme()).toBe("sunroom");
+it("defaults fresh installs to the owner-preferred Build/Buy theme", () => {
+  expect(renderTheme()).toBe("buildbuy");
 });
 
 it("respects a stored theme choice over the default", () => {
   globalThis.localStorage?.setItem("simsuite:theme", "plumbob");
   expect(renderTheme()).toBe("plumbob");
+});
+
+it("keeps Sunroom available as an explicit stored choice", () => {
+  globalThis.localStorage?.setItem("simsuite:theme", "sunroom");
+  expect(renderTheme()).toBe("sunroom");
 });

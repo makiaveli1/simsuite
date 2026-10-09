@@ -32,7 +32,7 @@ Players use SimSuite while managing local Sims 4 folders on desktop. The app sca
 
 ## Brand Commitments
 
-The owner selected a warm-light visual redesign. Detailed visual-world decisions remain for the design phase. The experience should feel cozy and casual for most Sims players while allowing advanced users to go deeper on demand.
+The owner prefers the existing Build/Buy theme's warm catalog brass and workshop contrast as the default visual reference. Other theme choices, including Sunroom, remain available in Settings. The experience should feel cozy and casual for most Sims players while allowing advanced users to go deeper on demand; do not assume that cozy requires a light background.
 
 ## Evidence on Hand
 
