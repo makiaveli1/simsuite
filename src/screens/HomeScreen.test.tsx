@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { UiPreferencesProvider } from "../components/UiPreferencesContext";
 import { api } from "../lib/api";
 import { HomeScreen } from "./HomeScreen";
@@ -116,14 +116,47 @@ it("journey cards route users to the matching review and preview screens", async
   const { onNavigate } = renderHome();
   await screen.findByText("Start here");
 
-  fireEvent.click(screen.getByRole("button", { name: /Check New Stuff/i }));
+  // UX plan U6a: the hero also routes to job surfaces, so scope these
+  // clicks to the journey stack itself.
+  const journey = document.querySelector<HTMLElement>(".home-journey-card-stack")!;
+
+  fireEvent.click(within(journey).getByRole("button", { name: /Check New Stuff/i }));
   expect(onNavigate).toHaveBeenCalledWith("downloads");
 
-  fireEvent.click(screen.getByRole("button", { name: /Check Duplicates/i }));
+  fireEvent.click(within(journey).getByRole("button", { name: /Check Duplicates/i }));
   expect(onNavigate).toHaveBeenCalledWith("duplicates");
 
-  fireEvent.click(screen.getByRole("button", { name: /Plan a Tidy-Up/i }));
+  fireEvent.click(within(journey).getByRole("button", { name: /Plan a Tidy-Up/i }));
   expect(onNavigate).toHaveBeenCalledWith("organize");
+});
+
+it("hero states one next action and summary rows link to their screens (UX plan U6a)", async () => {
+  const { onNavigate } = renderHome();
+  await screen.findByText("Start here");
+
+  // Fixture: configured, scanned, 3 downloads waiting -> hero action targets New Stuff.
+  fireEvent.click(screen.getByRole("button", { name: /^Check New Stuff \(3\)/i }));
+  expect(onNavigate).toHaveBeenCalledWith("downloads");
+
+  // Snapshot and watch rows are one-click links now.
+  fireEvent.click(screen.getAllByRole("button", { name: /Update may be available/i })[0]);
+  expect(onNavigate).toHaveBeenCalledWith("updates");
+
+  // Health rows link risky files and duplicates to where they are handled.
+  fireEvent.click(screen.getByRole("button", { name: /Risky files/i }));
+  expect(onNavigate).toHaveBeenCalledWith("review");
+  fireEvent.click(screen.getByRole("button", { name: /^Duplicates/i }));
+  expect(onNavigate).toHaveBeenCalledWith("duplicates");
+
+  // Safety ledger: one scope sentence on the surface, details collapsed but present.
+  expect(
+    screen.getByText(/never changes files without showing you exactly what will happen first/i),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Exact match")).toBeInTheDocument();
+  expect(screen.getByText("Not supported yet")).toBeInTheDocument();
+
+  const bodyText = document.body.textContent ?? "";
+  expect(bodyText).not.toMatch(/ready to apply|safe to move|safe to delete|confirmed safe/i);
 });
 
 it("keeps setup as the first action when required folders are missing", async () => {
@@ -140,7 +173,10 @@ it("keeps setup as the first action when required folders are missing", async ()
   await waitFor(() => {
     expect(screen.getByText(/Library not configured/i)).toBeInTheDocument();
   });
-  expect(screen.getByRole("button", { name: /Choose folders/i })).toBeInTheDocument();
+  const setupJourney = document.querySelector<HTMLElement>(".home-journey-card-stack")!;
+  expect(
+    within(setupJourney).getByRole("button", { name: /Choose folders/i }),
+  ).toBeInTheDocument();
 });
 
 it("shows the skippable first-run welcome when no folders are linked yet (UX plan U5)", async () => {

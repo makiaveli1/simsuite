@@ -7786,6 +7786,80 @@ h2,
   justify-self: end;
 }
 
+/* UX plan U6a: Home layout rhythm - hero action, linked rows, safety ledger. */
+.home-hero-action {
+  justify-self: start;
+  margin-top: 0.1rem;
+}
+
+.home-safety-ledger {
+  margin-top: 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--accent-line) 38%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-line) 10%, transparent);
+}
+
+.home-safety-ledger summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.7rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.home-safety-ledger summary::-webkit-details-marker {
+  display: none;
+}
+
+.home-safety-ledger summary strong {
+  font-size: 0.78rem;
+  color: var(--text);
+}
+
+.home-safety-ledger-toggle {
+  flex: none;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--accent-line) 45%, transparent);
+  border-radius: 999px;
+  font-size: 0.68rem;
+  color: var(--text-soft);
+}
+
+.home-safety-ledger[open] summary {
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-line) 30%, transparent);
+}
+
+.home-safety-ledger .home-evidence-strip,
+.home-safety-ledger .home-blocked-actions {
+  margin: 0.55rem 0.7rem 0.65rem;
+}
+
+button.home-glance-row,
+button.home-fact-row {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+button.home-glance-row:hover,
+button.home-fact-row:hover {
+  background: color-mix(in srgb, var(--accent-line) 12%, transparent);
+}
+
+button.home-glance-row:focus-visible,
+button.home-fact-row:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-line) 70%, transparent);
+  outline-offset: 1px;
+}
+
 .downloads-shell {
   grid-template-rows: auto auto minmax(0, 1fr);
   min-height: 0;

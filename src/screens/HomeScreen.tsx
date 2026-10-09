@@ -236,39 +236,73 @@ export function HomeScreen({
   const watchSetupLabel = userView === "beginner" ? "Needs source" : "Needs source";
   const watchFollowupLabel = userView === "beginner" ? "Reminder only" : "Reminder only";
 
-  const snapshotRows = [
-    ["New Stuff", (overview?.downloadsCount ?? 0).toLocaleString(), "Fresh downloads still waiting for a safe pass."],
-    [userView === "beginner" ? "Needs review" : "Review", (overview?.reviewCount ?? 0).toLocaleString(), "Files that still need a human check."],
-    ["Update may be available", (overview?.exactUpdateItems ?? 0).toLocaleString(), "Tracked pages with stronger evidence that a newer release may exist."],
-    ...(!denseDetails
-      ? []
-      : [[
-          "Pages to set",
-          (overview?.watchSetupItems ?? 0).toLocaleString(),
-          "Installed files that still need one saved page.",
-        ]]),
-  ] as const;
-
-  const healthRows = [
-    ["Scan state", overview?.scanNeedsRefresh ? "Needs refresh" : "Current"],
-    ["Safety mode", overview?.readOnlyMode ? "Read-only on" : "Read-only off"],
-    ["Risky files", (overview?.unsafeCount ?? 0).toLocaleString()],
-    ["Duplicates", (overview?.duplicatesCount ?? 0).toLocaleString()],
-    ...(!denseDetails ? [] : [[userView === "power" ? "Script mods" : "Scripts", (overview?.scriptModsCount ?? 0).toLocaleString()]]),
-  ] as const;
-
-  const watchRows = [
-    ["Update may be available", (overview?.exactUpdateItems ?? 0).toLocaleString(), "Pages with stronger evidence that a newer release may exist."],
-    ["Possible updates", (overview?.possibleUpdateItems ?? 0).toLocaleString(), "Pages that changed but still need a little caution."],
-    ["Could not check", (overview?.checkFailedWatchItems ?? 0).toLocaleString(), "Watched checks that could not finish."],
-    [watchSetupLabel, (overview?.watchSetupItems ?? 0).toLocaleString(), "Installed items that still need one saved update page first."],
-    ...(!calmDetails
-      ? [[watchFollowupLabel, (overview?.watchReviewItems ?? 0).toLocaleString(), "Saved reminder pages and provider-limited sources that still need a human follow-up."]]
+  // UX plan U6a: snapshot rows are objects so each row carries its own
+  // next-action destination (status+action rule, U1b).
+  const snapshotRows: Array<{
+    label: string;
+    value: string;
+    note: string;
+    nav?: Screen;
+  }> = [
+    {
+      label: "New Stuff",
+      value: (overview?.downloadsCount ?? 0).toLocaleString(),
+      note: "Fresh downloads still waiting for a safe pass.",
+      nav: "downloads",
+    },
+    {
+      label: "Needs review",
+      value: (overview?.reviewCount ?? 0).toLocaleString(),
+      note: "Files that still need a human check.",
+      nav: "review",
+    },
+    {
+      label: "Update may be available",
+      value: (overview?.exactUpdateItems ?? 0).toLocaleString(),
+      note: "Tracked pages with stronger evidence that a newer release may exist.",
+      nav: "updates",
+    },
+    ...(denseDetails
+      ? [
+          {
+            label: "Pages to set",
+            value: (overview?.watchSetupItems ?? 0).toLocaleString(),
+            note: "Installed files that still need one saved page.",
+            nav: "updates" as const,
+          },
+        ]
       : []),
-    ...(!denseDetails
-      ? []
-      : [["Unclear results", (overview?.unknownWatchItems ?? 0).toLocaleString(), "Saved pages that still do not give a clean answer."]]),
-  ] as const;
+  ];
+
+  // UX plan U6a: health rows link to the surface where each fact is handled.
+  const healthRows: Array<{ label: string; value: string; nav?: Screen }> = [
+    { label: "Scan state", value: overview?.scanNeedsRefresh ? "Needs refresh" : "Current" },
+    { label: "Safety mode", value: overview?.readOnlyMode ? "Read-only on" : "Read-only off" },
+    { label: "Risky files", value: (overview?.unsafeCount ?? 0).toLocaleString(), nav: "review" },
+    { label: "Duplicates", value: (overview?.duplicatesCount ?? 0).toLocaleString(), nav: "duplicates" },
+    ...(denseDetails
+      ? [
+          {
+            label: userView === "power" ? "Script mods" : "Scripts",
+            value: (overview?.scriptModsCount ?? 0).toLocaleString(),
+          },
+        ]
+      : []),
+  ];
+
+  // UX plan U6a: watch rows are one-click entries into the Updates workbench.
+  const watchRows: Array<{ label: string; value: string; note: string }> = [
+    { label: "Update may be available", value: (overview?.exactUpdateItems ?? 0).toLocaleString(), note: "Pages with stronger evidence that a newer release may exist." },
+    { label: "Possible updates", value: (overview?.possibleUpdateItems ?? 0).toLocaleString(), note: "Pages that changed but still need a little caution." },
+    { label: "Could not check", value: (overview?.checkFailedWatchItems ?? 0).toLocaleString(), note: "Watched checks that could not finish." },
+    { label: watchSetupLabel, value: (overview?.watchSetupItems ?? 0).toLocaleString(), note: "Installed items that still need one saved update page first." },
+    ...(!calmDetails
+      ? [{ label: watchFollowupLabel, value: (overview?.watchReviewItems ?? 0).toLocaleString(), note: "Saved reminder pages and provider-limited sources that still need a human follow-up." }]
+      : []),
+    ...(denseDetails
+      ? [{ label: "Unclear results", value: (overview?.unknownWatchItems ?? 0).toLocaleString(), note: "Saved pages that still do not give a clean answer." }]
+      : []),
+  ];
 
   const libraryRows = [
     ["Indexed files", (overview?.totalFiles ?? 0).toLocaleString()],
@@ -374,6 +408,42 @@ export function HomeScreen({
       onSelect: () => onNavigate("organize"),
     },
   ];
+
+  // UX plan U6a: the hero carries exactly one next action.
+  const heroAction = (() => {
+    if (!canScan) {
+      return { label: "Choose folders", run: () => onNavigate("settings") };
+    }
+    if (!overview?.lastScanAt) {
+      return { label: "Scan Library", run: () => void onScan() };
+    }
+    const newCount = overview?.downloadsCount ?? 0;
+    if (newCount > 0) {
+      return {
+        label: `Check New Stuff (${newCount})`,
+        run: () => onNavigate("downloads"),
+      };
+    }
+    const updateLeads =
+      (overview?.exactUpdateItems ?? 0) + (overview?.possibleUpdateItems ?? 0);
+    if (updateLeads > 0) {
+      return {
+        label: `Review Updates (${updateLeads})`,
+        run: () => onNavigate("updates"),
+      };
+    }
+    const attentionCount =
+      (overview?.reviewCount ?? 0) +
+      (overview?.duplicatesCount ?? 0) +
+      (overview?.unsafeCount ?? 0);
+    if (attentionCount > 0) {
+      return {
+        label: `Check Needs review (${attentionCount})`,
+        run: () => onNavigate("review"),
+      };
+    }
+    return { label: "Open Health", run: () => onNavigate("health") };
+  })();
 
   return (
     <div className={`screen-shell home-hub-screen home-hub-view-${userView}`}>
@@ -510,9 +580,15 @@ export function HomeScreen({
           </div>
 
           <div className="home-hero-copy">
-            <p className="eyebrow">{heroState.eyebrow}</p>
             <h2>{heroState.title}</h2>
             <p className="home-hero-summary">{heroState.summary}</p>
+            <button
+              type="button"
+              className="primary-action home-hero-action"
+              onClick={() => heroAction.run()}
+            >
+              {heroAction.label}
+            </button>
             <div className="health-chip-group home-hero-chip-row">
               {statusChips.slice(0, denseDetails ? statusChips.length : 3).map(([label, tone]) => (
                 <span key={label} className={`health-chip ${tone === "good" ? "is-good" : tone === "warn" ? "is-warn" : tone === "danger" ? "is-danger" : ""}`}>
@@ -583,23 +659,33 @@ export function HomeScreen({
             </div>
           </div>
 
-          <div className="home-evidence-strip" aria-label="Evidence labels">
-            {evidenceRows.map(([label, note]) => (
-              <span key={label} className="home-evidence-pill" title={note}>
-                <strong>{label}</strong>
-                <small>{note}</small>
+          <details className="home-safety-ledger">
+            <summary>
+              <strong>
+                SimSuite never changes files without showing you exactly what
+                will happen first.
+              </strong>
+              <span className="home-safety-ledger-toggle">
+                Show what stays blocked
               </span>
-            ))}
-          </div>
-
-          <div className="home-blocked-actions" aria-label="Locked future actions">
-            {blockedActionRows.map(([label, note]) => (
-              <span key={label} className="home-blocked-action">
-                <strong>{label}</strong>
-                <small>{note}</small>
-              </span>
-            ))}
-          </div>
+            </summary>
+            <div className="home-evidence-strip" aria-label="Evidence labels">
+              {evidenceRows.map(([label, note]) => (
+                <span key={label} className="home-evidence-pill" title={note}>
+                  <strong>{label}</strong>
+                  <small>{note}</small>
+                </span>
+              ))}
+            </div>
+            <div className="home-blocked-actions" aria-label="Locked future actions">
+              {blockedActionRows.map(([label, note]) => (
+                <span key={label} className="home-blocked-action">
+                  <strong>{label}</strong>
+                  <small>{note}</small>
+                </span>
+              ))}
+            </div>
+          </details>
         </m.section>
 
         {userView === "beginner" &&
@@ -682,12 +768,13 @@ export function HomeScreen({
                         title="What is active right now"
                         icon={<Activity size={14} strokeWidth={2} />}
                       >
-                        {snapshotRows.map(([label, value, note]) => (
+                        {snapshotRows.map((row) => (
                           <HomeGlanceRow
-                            key={label}
-                            label={label}
-                            value={value}
-                            note={calmDetails ? undefined : note}
+                            key={row.label}
+                            label={row.label}
+                            value={row.value}
+                            note={calmDetails ? undefined : row.note}
+                            onSelect={row.nav ? () => onNavigate(row.nav!) : undefined}
                           />
                         ))}
                       </HomeModuleCard>
@@ -726,8 +813,13 @@ export function HomeScreen({
                           </span>
                         </div>
                         <div className="home-fact-list">
-                          {healthRows.map(([label, value]) => (
-                            <HomeFactRow key={label} label={label} value={value} />
+                          {healthRows.map((row) => (
+                            <HomeFactRow
+                              key={row.label}
+                              label={row.label}
+                              value={row.value}
+                              onSelect={row.nav ? () => onNavigate(row.nav!) : undefined}
+                            />
                           ))}
                         </div>
                       </HomeModuleCard>
@@ -745,12 +837,13 @@ export function HomeScreen({
                         icon={<RefreshCw size={14} strokeWidth={2} />}
                         priority={moduleId === emphasizedModuleId}
                       >
-                        {watchRows.map(([label, value, note]) => (
+                        {watchRows.map((row) => (
                           <HomeGlanceRow
-                            key={label}
-                            label={label}
-                            value={value}
-                            note={calmDetails ? undefined : note}
+                            key={row.label}
+                            label={row.label}
+                            value={row.value}
+                            note={calmDetails ? undefined : row.note}
+                            onSelect={() => onNavigate("updates")}
                           />
                         ))}
                       </HomeModuleCard>
@@ -999,25 +1092,63 @@ function SegmentPicker<T extends string>({ options, value, onChange }: { options
   );
 }
 
-function HomeGlanceRow({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <div className="home-glance-row">
+function HomeGlanceRow({
+  label,
+  value,
+  note,
+  onSelect,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  onSelect?: () => void;
+}) {
+  const content = (
+    <>
       <div className="home-glance-copy">
         <strong>{label}</strong>
         {note ? <span>{note}</span> : null}
       </div>
       <span className="ghost-chip home-value-chip">{value}</span>
-    </div>
+    </>
   );
+  if (onSelect) {
+    return (
+      <button
+        type="button"
+        className="home-glance-row is-link"
+        onClick={onSelect}
+      >
+        {content}
+      </button>
+    );
+  }
+  return <div className="home-glance-row">{content}</div>;
 }
 
-function HomeFactRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="home-fact-row">
+function HomeFactRow({
+  label,
+  value,
+  onSelect,
+}: {
+  label: string;
+  value: string;
+  onSelect?: () => void;
+}) {
+  const content = (
+    <>
       <span>{label}</span>
       <strong>{value}</strong>
-    </div>
+    </>
   );
+  if (onSelect) {
+    return (
+      <button type="button" className="home-fact-row is-link" onClick={onSelect}>
+        {content}
+      </button>
+    );
+  }
+  return <div className="home-fact-row">{content}</div>;
 }
 
 function HomeStatusRow({
