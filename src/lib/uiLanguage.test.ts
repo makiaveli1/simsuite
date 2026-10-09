@@ -10,6 +10,7 @@ const ALL_SCREENS: Screen[] = [
   "creatorAudit",
   "categoryAudit",
   "duplicates",
+  "health",
   "organize",
   "review",
   "staging",

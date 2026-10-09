@@ -78,6 +78,7 @@ const TOPIC_ORDER: GuideTopicId[] = [
   "duplicates",
   "organize",
   "review",
+  "health",
 ];
 
 function viewCopy(
@@ -483,6 +484,37 @@ function buildGuideTopics(userView: UserView): Record<GuideTopicId, GuideTopic> 
         { label: "Moves allowed", value: "No" },
         { label: "Best use", value: "Resolve blockers" },
         { label: "Usually leads to", value: "Library or audits" },
+      ],
+    ),
+    health: makeScreenTopic(
+      "health",
+      ListChecks,
+      "Health",
+      "See what needs your eyes in one read-only list before you start changing anything.",
+      viewCopy(userView, {
+        beginner: "Use this when you want one calm list of what to check next.",
+        standard: "Use this to read update leads, review queues, and duplicate pressure in one place.",
+        power: "Use this as the rollup for update leads, review pressure, duplicate pressure, and scan freshness.",
+      }),
+      "Read-only summary",
+      "Open the area that needs your eyes, handle it there, then come back to see the count drop.",
+      [
+        section("What happens here", [
+          "Health reads the same library summary as Home.",
+          "Every row names its next step and where to take it.",
+          "No files are changed from this screen.",
+        ], "accent"),
+        section("What the rows mean", [
+          "Updates: tracked pages with exact or cautious newer-release leads.",
+          "Needs review and Risky files: human checks waiting.",
+          "Duplicates: files that share evidence and deserve a comparison.",
+          "Scan facts: whether the counts are still trustworthy.",
+        ]),
+      ],
+      [
+        { label: "Current action", value: "Read and jump" },
+        { label: "Changes files", value: "No" },
+        { label: "Best before", value: "Any tidy-up plan" },
       ],
     ),
     staging: makeScreenTopic(

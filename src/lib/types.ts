@@ -8,6 +8,7 @@ export type Screen =
   | "organize"
   | "review"
   | "duplicates"
+  | "health"
   | "settings"
   | "staging";
 export type ExperienceMode = "casual" | "seasoned" | "creator";

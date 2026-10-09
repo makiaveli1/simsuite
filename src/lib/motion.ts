@@ -154,6 +154,7 @@ const SCREEN_TEMPO = {
   organize: 0.9,
   review: 0.92,
   duplicates: 0.94,
+  health: 0.98,
   settings: 1,
   staging: 0.94,
 } satisfies Record<Screen, number>;

@@ -7608,6 +7608,100 @@ h2,
   overflow-wrap: anywhere;
 }
 
+/* UX plan U3: Health surface - one read-only "what needs your eyes" list. */
+.health-surface {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1.2rem;
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+.health-header h1 {
+  margin: 0.2rem 0;
+}
+
+.health-loading,
+.health-error {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+  padding: 1.6rem 1.2rem;
+  color: var(--text-soft);
+}
+
+.health-error {
+  border: 1px solid color-mix(in srgb, var(--accent-line) 40%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-line) 14%, transparent);
+}
+
+.health-loading h3,
+.health-error h3 {
+  margin: 0;
+  color: var(--text);
+}
+
+.health-verdict {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.health-summary-rows {
+  display: grid;
+  gap: 0.42rem;
+}
+
+.health-summary-row {
+  display: grid;
+  grid-template-columns: minmax(104px, auto) minmax(0, 1fr) auto auto;
+  gap: 0.6rem;
+  align-items: center;
+  font-size: 0.78rem;
+  line-height: 1.42;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--accent-line) 40%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-line) 14%, transparent);
+}
+
+.health-row-label {
+  color: var(--text);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.health-row-fact {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.health-row-fact svg {
+  flex: none;
+  align-self: center;
+}
+
+.health-footnote {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--text-soft);
+}
+
+.health-chip.is-neutral {
+  background: color-mix(in srgb, var(--accent-line) 22%, transparent);
+  color: var(--text-soft);
+}
+
 .downloads-shell {
   grid-template-rows: auto auto minmax(0, 1fr);
   min-height: 0;

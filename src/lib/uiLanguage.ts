@@ -14,6 +14,7 @@ const SCREEN_LABELS: Record<Screen, { default: string }> = {
   creatorAudit: { default: "Creators" },
   categoryAudit: { default: "Types" },
   duplicates: { default: "Duplicates" },
+  health: { default: "Health" },
   organize: { default: "Tidy Up" },
   review: { default: "Needs review" },
   staging: { default: "Plan" },
@@ -310,6 +311,11 @@ export function screenHelperLine(
       beginner: "Check exact duplicates and name matches before changing any files.",
       standard: "Compare exact duplicates, name matches, and version reviews before any file-changing actions exist.",
       power: "Inspect exact-content duplicates, filename matches, and version reviews with the fuller compare view.",
+    },
+    health: {
+      beginner: "One calm list of what needs your eyes: updates, review work, and duplicate matches.",
+      standard: "Updates, review queues, and duplicate pressure in one read-only list with a next step for each.",
+      power: "Read-only rollup of update leads, review queues, duplicate pressure, and scan freshness with per-row actions.",
     },
     organize: {
       beginner: "Generate a preview plan, check the reasons, then decide what still needs review.",

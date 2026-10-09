@@ -65,6 +65,10 @@ const ReviewScreen = lazy(async () => ({
 const DuplicatesScreen = lazy(async () => ({
   default: (await import("./screens/DuplicatesScreen")).DuplicatesScreen,
 }));
+
+const HealthScreen = lazy(async () => ({
+  default: (await import("./screens/HealthScreen")).HealthScreen,
+}));
 const SettingsScreen = lazy(async () => ({
   default: (await import("./screens/SettingsScreen")).SettingsScreen,
 }));
@@ -113,6 +117,7 @@ const VALID_SCREEN_NAMES: Screen[] = [
   "creatorAudit",
   "categoryAudit",
   "duplicates",
+  "health",
   "organize",
   "review",
   "settings",
@@ -662,6 +667,12 @@ function AppShell({
         onNavigate={setScreen}
         userView={userView}
         initialFileIds={duplicatesParams.fileIds}
+      />
+    ) : screen === "health" ? (
+      <HealthScreen
+        refreshVersion={workspaceVersions.home}
+        onNavigate={setScreen}
+        userView={userView}
       />
     ) : screen === "organize" ? (
       <OrganizeScreen

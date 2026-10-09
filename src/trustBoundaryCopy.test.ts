@@ -12,6 +12,7 @@ const userFacingClaimSurfaces = [
   "src/screens/UpdatesScreen.tsx",
   "src/screens/OrganizeScreen.tsx",
   "src/screens/organize/SavedPlansReview.tsx",
+  "src/screens/HealthScreen.tsx",
   "src/screens/StagingScreen.tsx",
   "src/screens/library/actionPreflight.tsx",
   "src/screens/library/LibraryCollectionTable.tsx",
@@ -157,6 +158,21 @@ describe("trust-boundary user-facing copy", () => {
     expect(source).toMatch(/Creator and Category Audit/);
     expect(source).toMatch(/must not:[\s\S]*move files/i);
     expect(source).toMatch(/must not:[\s\S]*create folders/i);
+  });
+
+  it("keeps the Health surface read-only over the home overview", () => {
+    const source = readRepoFile("src/screens/HealthScreen.tsx");
+
+    expect(source).toMatch(/getHomeOverview/);
+    expect(source).toMatch(/No files changed/);
+    expect(source).toMatch(/Health is read-only/);
+    expect(source).toMatch(/preview-only/);
+    expect(source).not.toMatch(
+      /applyPreviewOrganization|issueApplyPlanConfirmationToken|previewApplyPlanOperations|previewApplyPlanValidation|previewApplyPlanDryRun/,
+    );
+    expect(source).not.toMatch(
+      /Ready to apply|Safe to move|Safe to delete|Restore now|Run backup/i,
+    );
   });
 
   it("keeps the consolidated command-surface audit explicit about blocked execution", () => {
