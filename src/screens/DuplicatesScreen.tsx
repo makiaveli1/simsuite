@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { m } from "motion/react";
-import { Copy, RefreshCw, Search, SearchX } from "lucide-react";
+import { AlertCircle, Copy, LoaderCircle, RefreshCw, Search, SearchX } from "lucide-react";
 import { DockSectionStack } from "../components/DockSectionStack";
 import { ResizableEdgeHandle } from "../components/ResizableEdgeHandle";
 import { ResizableDetailPanel } from "../components/ResizableDetailPanel";
@@ -67,7 +67,8 @@ export function DuplicatesScreen({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [duplicateType, setDuplicateType] = useState("");
   const [search, setSearch] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const focusedFileKey = (initialFileIds ?? [])
     .filter((id) => Number.isFinite(id))
     .join("|");
@@ -115,6 +116,7 @@ export function DuplicatesScreen({
 
   async function loadDuplicates() {
     setIsLoading(true);
+    setLoadError(false);
     try {
       const [nextOverview, nextPairs] = await Promise.all([
         api.getDuplicateOverview(),
@@ -122,9 +124,16 @@ export function DuplicatesScreen({
       ]);
       setOverview(nextOverview);
       setPairs(nextPairs);
+    } catch {
+      setLoadError(true);
     } finally {
       setIsLoading(false);
     }
+  }
+
+  function clearComparisonFilters() {
+    setSearch("");
+    setDuplicateType("");
   }
 
   const filteredPairs = useMemo(() => {
@@ -152,6 +161,9 @@ export function DuplicatesScreen({
   }, [pairs, search]);
 
   const selected = filteredPairs.find((item) => item.id === selectedId) ?? null;
+  const hasActiveComparisonFilters = Boolean(search.trim() || duplicateType);
+  const hasComparisonData = (overview?.totalPairs ?? 0) > 0;
+  const showFilteredEmptyState = hasActiveComparisonFilters || hasComparisonData;
   const focusedFilename = focusedPair
     ? describeFocusedDuplicateFilename(focusedPair, focusedFileIdSet)
     : null;
@@ -286,6 +298,13 @@ export function DuplicatesScreen({
         </div>
       </div>
 
+      {loadError && overview ? (
+        <div className="audit-rail-note" role="status">
+          <strong>Refresh unavailable.</strong>
+          <p>Showing the last successfully loaded comparison set.</p>
+        </div>
+      ) : null}
+
       {focusedFileIds.length ? (
         <div className="audit-rail-note duplicates-focus-caption">
           <strong>Opened from Library.</strong>
@@ -297,7 +316,34 @@ export function DuplicatesScreen({
         </div>
       ) : null}
 
-      {filteredPairs.length ? (
+      {isLoading && !overview ? (
+        <StatePanel
+          eyebrow="Duplicates"
+          title="Checking comparisons"
+          body="Loading the current comparison set."
+          icon={LoaderCircle}
+          tone="info"
+        />
+      ) : loadError && !overview ? (
+        <StatePanel
+          eyebrow="Duplicates"
+          title="Could not load comparisons"
+          body="The current comparison set could not be loaded. Try again before treating it as empty."
+          icon={AlertCircle}
+          tone="warn"
+          actions={
+            <button
+              type="button"
+              className="secondary-action"
+              onClick={() => void loadDuplicates()}
+            >
+              <RefreshCw size={14} strokeWidth={2} />
+              Try again
+            </button>
+          }
+          meta={["Compare-only for now", "No cleanup action here"]}
+        />
+      ) : filteredPairs.length ? (
         <div className="duplicates-workbench">
           <div className="panel-card duplicates-rail">
             <div className="panel-heading">
@@ -374,7 +420,7 @@ export function DuplicatesScreen({
                 </div>
 
                 {userView !== "beginner" ? (
-                  <div className="duplicates-layout-presets">
+                  <div className="duplicates-layout-presets" role="group" aria-label="Comparison layout">
                     {DUPLICATES_LAYOUT_PRESETS.map((preset) => (
                       <button
                         key={preset.id}
@@ -382,6 +428,7 @@ export function DuplicatesScreen({
                         className={`workspace-toggle ${
                           duplicatesLayoutPreset === preset.id ? "is-active" : ""
                         }`}
+                        aria-pressed={duplicatesLayoutPreset === preset.id}
                         onClick={() => applyDuplicatesLayoutPreset(preset.id)}
                         title={preset.hint}
                       >
@@ -447,7 +494,11 @@ export function DuplicatesScreen({
                     {duplicateStageHeadline(selected, userView)}
                   </p>
 
-                  <div className="duplicates-compare-grid">
+                  <div
+                    className="duplicates-compare-grid"
+                    role="group"
+                    aria-label="Files being compared"
+                  >
                     <DuplicateFileCard
                       label={
                         selected.isDuplicate && userView === "beginner"
@@ -517,12 +568,13 @@ export function DuplicatesScreen({
                   : "Keep the current pair in view above while you move through the rest of the overlap queue."}
               </p>
 
-              <div className="queue-list duplicates-queue-list">
+              <div className="queue-list duplicates-queue-list" role="group" aria-label="Comparison pairs">
                 {filteredPairs.map((pair, index) => (
                   <m.button
                     key={pair.id}
                     type="button"
                     className={`queue-row ${selectedId === pair.id ? "is-selected" : ""}`}
+                    aria-pressed={selectedId === pair.id}
                     onClick={() => setSelectedId(pair.id)}
                     title={`${pair.primaryFilename} and ${pair.secondaryFilename}`}
                     whileHover={rowHover}
@@ -597,18 +649,49 @@ export function DuplicatesScreen({
         <StatePanel
           eyebrow="Duplicates"
           title={
-            userView === "beginner"
-              ? "No repeated files match this filter"
-              : "No pairs match the current filter"
+            showFilteredEmptyState
+              ? userView === "beginner"
+                ? "No comparisons match those filters"
+                : "No pairs match the current filter"
+              : userView === "beginner"
+                ? "No comparisons yet"
+                : "No duplicate pairs found"
           }
           body={
-            userView === "beginner"
-              ? "Try clearing the search or switching the match type if you want to look for broader comparisons."
-              : "Clear the search or broaden the comparison type filter to see more of the indexed overlap set."
+            showFilteredEmptyState
+              ? userView === "beginner"
+                ? "Clear the search or match type to see another comparison."
+                : "Clear the search or broaden the comparison type filter to see more of the indexed overlap set."
+              : userView === "beginner"
+                ? "Comparison pairs appear here from the current scan. Go to Home to run another scan."
+                : "No comparison pairs were found in the current scan. Go to Home to scan again."
           }
-          icon={Copy}
+          icon={showFilteredEmptyState ? SearchX : Copy}
           tone="info"
-          meta={["Duplicates, name matches, and version reviews available"]}
+          actions={
+            showFilteredEmptyState ? (
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={clearComparisonFilters}
+              >
+                Clear search and match type
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="secondary-action"
+                onClick={() => onNavigate("home")}
+              >
+                Go to Home
+              </button>
+            )
+          }
+          meta={
+            showFilteredEmptyState
+              ? ["Duplicates, name matches, and version reviews available"]
+              : ["Compare-only for now", "No cleanup action here"]
+          }
         />
       )}
     </section>
@@ -733,7 +816,7 @@ function DuplicateFileCard({
   const modifiedLabel = formatDuplicateDate(modifiedAt);
 
   return (
-    <div className="duplicates-file-card">
+    <div className="duplicates-file-card" role="group" aria-label={label}>
       <div className="duplicates-file-topline">
         <span className="section-label">{label}</span>
         <span className="ghost-chip">{size.toLocaleString()} bytes</span>
@@ -743,11 +826,9 @@ function DuplicateFileCard({
         {creator ?? unknownCreatorLabel(userView)}
       </p>
       <div className="path-card">{path}</div>
-      {modifiedLabel ? (
-        <div className="duplicates-file-meta">
-          <span>Seen on {modifiedLabel}</span>
-        </div>
-      ) : null}
+      <div className="duplicates-file-meta" aria-hidden={!modifiedLabel}>
+        {modifiedLabel ? <span>Seen on {modifiedLabel}</span> : null}
+      </div>
     </div>
   );
 }

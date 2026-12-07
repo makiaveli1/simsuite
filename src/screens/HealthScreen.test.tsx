@@ -71,10 +71,16 @@ it("shows one read-only summary with a status and next action for every area", a
   const { onNavigate } = renderHealth(overviewWithAttention);
 
   expect(await screen.findByText(/What needs your eyes/i)).toBeInTheDocument();
+  expect(document.querySelector(".health-header .eyebrow")).not.toBeInTheDocument();
+  const verdict = screen.getByText(/5 of these areas need your eyes/i);
+  const safety = screen.getByText(/Health is read-only/i);
   expect(
-    screen.getByText(/5 of these areas need your eyes/i),
-  ).toBeInTheDocument();
-  expect(screen.getByText(/Health is read-only/i)).toBeInTheDocument();
+    verdict.compareDocumentPosition(safety) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).not.toBe(0);
+  expect(verdict.closest(".health-verdict")).toHaveClass("is-attention");
+  expect(
+    screen.getByRole("button", { name: /Open Updates/i }),
+  ).toHaveClass("health-row-action");
   expect(screen.getAllByText(/No files changed/i).length).toBeGreaterThan(0);
 
   // UX plan U1b rule: every status row carries its next action copy.
@@ -146,9 +152,9 @@ it("shows one read-only summary with a status and next action for every area", a
 it("shows the all-clear state when nothing needs attention", async () => {
   renderHealth(allClearOverview);
 
-  expect(
-    await screen.findByText(/Nothing needs your eyes right now/i),
-  ).toBeInTheDocument();
+  const clearVerdict = await screen.findByText(/Nothing needs your eyes right now/i);
+  expect(clearVerdict).toBeInTheDocument();
+  expect(clearVerdict.closest(".health-verdict")).toHaveClass("is-clear");
   expect(screen.getAllByText("OK")).toHaveLength(5);
   expect(
     screen.getByText("No tracked pages have update leads right now."),

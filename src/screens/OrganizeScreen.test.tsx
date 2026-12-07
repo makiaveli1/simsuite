@@ -576,7 +576,7 @@ const operationPreview: ApplyPlanOperationPreview = {
   operationSetHash:
     "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
   operationSetHashAlgorithm: "sha256",
-  operationSetHashVersion: "apply_plan_operation_set_v1",
+  operationSetHashVersion: "apply_plan_operation_set_v2_move_eligibility",
   summary: {
     totalItems: 1,
     candidateOperations: 1,
@@ -616,7 +616,7 @@ const tokenReceipt: ApplyPlanConfirmationTokenReceipt = {
   operationSetHash:
     "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
   operationSetHashAlgorithm: "sha256",
-  operationSetHashVersion: "apply_plan_operation_set_v1",
+  operationSetHashVersion: "apply_plan_operation_set_v2_move_eligibility",
   sourcePlanKind: "backend_generated_sorting_preview",
   allowedOperationCount: 1,
   singleUseState: "unused",

@@ -106,6 +106,32 @@ it.each<UserView>(["beginner", "standard", "power"])(
   },
 );
 
+it.each(["list", "grid", "folders"] as const)(
+  "focuses the shared My Mods search with Ctrl+F in the %s view",
+  (viewMode) => {
+    renderTopStrip("standard", { viewMode });
+    const search = screen.getByRole("textbox", { name: "Search library" });
+
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+
+    expect(document.activeElement).toBe(search);
+    expect(search).toHaveAttribute("aria-keyshortcuts", "Control+F Meta+F");
+  },
+);
+
+it("supports Command+F and leaves other editable controls alone", () => {
+  renderTopStrip("standard", { drawerOpen: true });
+  const search = screen.getByRole("textbox", { name: "Search library" });
+  const sort = screen.getByRole("combobox", { name: "Sort by" });
+
+  fireEvent.keyDown(window, { key: "f", metaKey: true });
+  expect(document.activeElement).toBe(search);
+
+  sort.focus();
+  fireEvent.keyDown(sort, { key: "f", ctrlKey: true });
+  expect(document.activeElement).toBe(sort);
+});
+
 it("shows grouped type and signal filters with selected chip state", () => {
   renderTopStrip("standard", {
     facets: facetsWithKinds,

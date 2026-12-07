@@ -11,9 +11,6 @@ importers:
 
   .:
     dependencies:
-      '@rollup/rollup-linux-x64-gnu':
-        specifier: ^4.60.2
-        version: 4.60.2
       '@tauri-apps/api':
         specifier: ^2.10.1
         version: 2.10.1
@@ -33,11 +30,8 @@ importers:
         specifier: ^19.2.4
         version: 19.2.5(react@19.2.5)
     devDependencies:
-      '@esbuild/linux-x64':
-        specifier: ^0.28.0
-        version: 0.28.0
       '@playwright/test':
-        specifier: ^1.58.2
+        specifier: ^1.59.1
         version: 1.59.1
       '@tanstack/react-virtual':
         specifier: ^3.13.24
@@ -81,6 +75,10 @@ importers:
       vitest:
         specifier: ^4.1.0
         version: 4.1.4(jsdom@29.0.2)(vite@7.3.2)
+    optionalDependencies:
+      '@rollup/rollup-linux-x64-gnu':
+        specifier: ^4.60.2
+        version: 4.60.2
 
 packages:
 
@@ -330,12 +328,6 @@ packages:
 
   '@esbuild/linux-x64@0.27.7':
     resolution: {integrity: sha512-hzznmADPt+OmsYzw1EE33ccA+HPdIqiCRq7cQeL1Jlq2gb1+OyWBkMCrYGBJ+sxVzve2ZJEVeePbLM2iEIZSxA==}
-    engines: {node: '>=18'}
-    cpu: [x64]
-    os: [linux]
-
-  '@esbuild/linux-x64@0.28.0':
-    resolution: {integrity: sha512-us0dSb9iFxIi8srnpl931Nvs65it/Jd2a2K3qs7fz2WfGPHqzfzZTfec7oxZJRNPXPnNYZtanmRc4AL/JwVzHQ==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [linux]
@@ -1564,8 +1556,6 @@ snapshots:
   '@esbuild/linux-x64@0.27.7':
     optional: true
 
-  '@esbuild/linux-x64@0.28.0': {}
-
   '@esbuild/netbsd-arm64@0.27.7':
     optional: true
 
@@ -1671,7 +1661,8 @@ snapshots:
   '@rollup/rollup-linux-s390x-gnu@4.60.2':
     optional: true
 
-  '@rollup/rollup-linux-x64-gnu@4.60.2': {}
+  '@rollup/rollup-linux-x64-gnu@4.60.2':
+    optional: true
 
   '@rollup/rollup-linux-x64-musl@4.60.2':
     optional: true

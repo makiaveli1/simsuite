@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { UiPreferencesProvider } from "../components/UiPreferencesContext";
 import { api } from "../lib/api";
 import { DuplicatesScreen } from "./DuplicatesScreen";
@@ -62,7 +62,7 @@ const duplicatePairs: DuplicatePair[] = [
     primaryPath: "C:\\Fixtures\\Mods\\MCCC\\mc_cmd_center.package",
     primaryCreator: "Deaderpool",
     primaryHash: "abc",
-    primaryModifiedAt: null,
+    primaryModifiedAt: "2026-05-12T09:30:00Z",
     primarySize: 2048,
     secondaryFileId: 43,
     secondaryFilename: "mc_cmd_center copy.package",
@@ -100,8 +100,135 @@ it("focuses a duplicate pair when Library opens Duplicates with file context", a
   ).toBeVisible();
   expect(screen.getAllByText("mc_cmd_center.package").length).toBeGreaterThan(0);
   expect(
+    await screen.findByRole("heading", { name: "Compare this pair" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/^Seen on/)).toBeInTheDocument();
+
+  const comparison = document.querySelector<HTMLDivElement>(".duplicates-compare-grid");
+  if (!comparison) throw new Error("Expected a labeled comparison region.");
+  expect(comparison).toHaveAttribute("role", "group");
+  expect(comparison).toHaveAttribute("aria-label", "Files being compared");
+  const fileCards = [...comparison.querySelectorAll(".duplicates-file-card")];
+  expect(fileCards).toHaveLength(2);
+  expect(fileCards[0]).toHaveAttribute("role", "group");
+  expect(fileCards[0]).toHaveAttribute("aria-label", "Primary file");
+
+  const pairQueue = document.querySelector<HTMLDivElement>(".duplicates-queue-list");
+  if (!pairQueue) throw new Error("Expected a labeled comparison queue.");
+  expect(pairQueue).toHaveAttribute("role", "group");
+  expect(pairQueue).toHaveAttribute("aria-label", "Comparison pairs");
+  const focusedPair = screen.getByRole("button", {
+    name: /mc_cmd_center\.package.*mc_cmd_center copy\.package/,
+  });
+  expect(focusedPair).toHaveAttribute("aria-pressed", "true");
+
+  const comparisonLayout = document.querySelector<HTMLDivElement>(
+    ".duplicates-layout-presets",
+  );
+  if (!comparisonLayout) throw new Error("Expected the comparison layout controls.");
+  expect(comparisonLayout).toHaveAttribute("role", "group");
+  expect(comparisonLayout).toHaveAttribute("aria-label", "Comparison layout");
+  expect(screen.getByRole("button", { name: "Balanced" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  expect(
     screen.queryByText(
       /possible duplicate|duplicate candidate|safe to delete|confirmed duplicate/i,
     ),
   ).toBeNull();
+});
+
+it("offers a Home recovery action when the current scan has no comparison pairs", async () => {
+  const onNavigate = vi.fn();
+  vi.mocked(api.getDuplicateOverview).mockResolvedValue({
+    totalPairs: 0,
+    exactPairs: 0,
+    filenamePairs: 0,
+    versionPairs: 0,
+  });
+  vi.mocked(api.listDuplicatePairs).mockResolvedValue([]);
+
+  render(
+    <UiPreferencesProvider mode="seasoned">
+      <DuplicatesScreen refreshVersion={0} onNavigate={onNavigate} userView="standard" />
+    </UiPreferencesProvider>,
+  );
+
+  expect(
+    await screen.findByRole("heading", { name: "No duplicate pairs found" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Go to Home" }));
+  expect(onNavigate).toHaveBeenCalledWith("home");
+});
+
+it("offers to clear comparison filters when they hide all available pairs", async () => {
+  vi.mocked(api.getDuplicateOverview).mockResolvedValue(overview);
+  vi.mocked(api.listDuplicatePairs).mockResolvedValue(duplicatePairs);
+
+  render(
+    <UiPreferencesProvider mode="seasoned">
+      <DuplicatesScreen refreshVersion={0} onNavigate={() => {}} userView="standard" />
+    </UiPreferencesProvider>,
+  );
+  expect(await screen.findByRole("heading", { name: "Duplicate intelligence" })).toBeInTheDocument();
+
+  fireEvent.change(await screen.findByRole("textbox", { name: "Search" }), {
+    target: { value: "no matching file" },
+  });
+  expect(
+    await screen.findByRole("heading", { name: "No pairs match the current filter" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search and match type" }));
+  const visiblePairs = await screen.findAllByText("Other.package");
+  expect(visiblePairs.length).toBeGreaterThan(0);
+});
+
+it("shows a retry state instead of an empty scan when comparison loading fails", async () => {
+  vi.mocked(api.getDuplicateOverview)
+    .mockRejectedValueOnce(new Error("Database unavailable"))
+    .mockResolvedValue(overview);
+  vi.mocked(api.listDuplicatePairs).mockResolvedValue(duplicatePairs);
+
+  render(
+    <UiPreferencesProvider mode="seasoned">
+      <DuplicatesScreen refreshVersion={0} onNavigate={() => {}} userView="standard" />
+    </UiPreferencesProvider>,
+  );
+
+  expect(
+    await screen.findByRole("heading", { name: "Could not load comparisons" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "No duplicate pairs found" }),
+  ).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByRole("heading", { name: "Duplicate intelligence" }),
+  ).toBeInTheDocument();
+});
+
+it("keeps the last successful comparison set visible when refresh fails", async () => {
+  vi.mocked(api.getDuplicateOverview)
+    .mockResolvedValueOnce(overview)
+    .mockRejectedValueOnce(new Error("Database unavailable"));
+  vi.mocked(api.listDuplicatePairs).mockResolvedValue(duplicatePairs);
+
+  render(
+    <UiPreferencesProvider mode="seasoned">
+      <DuplicatesScreen refreshVersion={0} onNavigate={() => {}} userView="standard" />
+    </UiPreferencesProvider>,
+  );
+
+  expect(
+    await screen.findByRole("heading", { name: "Duplicate intelligence" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Showing the last successfully loaded comparison set.",
+  );
+  expect(screen.getAllByText("Other.package").length).toBeGreaterThan(0);
 });

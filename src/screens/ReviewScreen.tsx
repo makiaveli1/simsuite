@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { m } from "motion/react";
 import {
+  ChevronDown,
   Fingerprint,
   RefreshCw,
   SearchX,
@@ -243,10 +244,9 @@ export function ReviewScreen({
     <section className="screen-shell workbench workbench-screen">
       <div className="screen-header-row">
         <div className="screen-heading">
-          <p className="eyebrow">{reviewLabel(userView)}</p>
           <div className="screen-title-row">
             <ShieldAlert size={18} strokeWidth={2} />
-            <h1>{userView === "beginner" ? "Needs review" : "Review queue"}</h1>
+            <h1>{reviewLabel(userView)}</h1>
           </div>
           <p className="workspace-toolbar-copy">{screenHelperLine("review", userView)}</p>
         </div>
@@ -290,14 +290,9 @@ export function ReviewScreen({
       {items.length ? (
         <div className="review-layout review-layout-screen">
           <div className="review-rail">
-            <div className="panel-card">
+            <div className="panel-card review-rail-overview">
               <div className="panel-heading">
-                <div>
-                  <p className="eyebrow">
-                    {userView === "beginner" ? "Queue health" : "Manual backlog"}
-                  </p>
-                  <h2>{userView === "beginner" ? "What needs a closer look" : "Review health"}</h2>
-                </div>
+                <h2>{userView === "beginner" ? "What needs a closer look" : "Review health"}</h2>
                 <span className="ghost-chip">{items.length} items</span>
               </div>
 
@@ -324,24 +319,6 @@ export function ReviewScreen({
                 </div>
               ) : null}
 
-              <div className="summary-matrix review-summary-grid">
-                <SummaryStat
-                  label={userView === "beginner" ? "Strong clues" : "High confidence"}
-                  value={highConfidenceCount}
-                  tone="good"
-                />
-                <SummaryStat
-                  label={userView === "beginner" ? "Needs checking" : "Medium confidence"}
-                  value={mediumConfidenceCount}
-                  tone="neutral"
-                />
-                <SummaryStat
-                  label={userView === "beginner" ? "Very unclear" : "Low confidence"}
-                  value={lowConfidenceCount}
-                  tone="low"
-                />
-              </div>
-
               <div className="review-rail-note">
                 <strong>
                   {userView === "beginner"
@@ -356,91 +333,89 @@ export function ReviewScreen({
               </div>
             </div>
 
-            <div className="panel-card">
-              <div className="panel-heading">
-                <div>
-                  <p className="eyebrow">
-                    {userView === "beginner" ? "Main reasons" : "Reason groups"}
-                  </p>
-                  <h2>{userView === "beginner" ? "Why files stopped" : "Top reasons"}</h2>
+            <details
+              className="panel-card review-insights-disclosure"
+              open={userView !== "beginner"}
+            >
+              <summary className="review-insights-summary">
+                <strong>Confidence and reasons</strong>
+                <span className="review-insights-summary-meta">
+                  <span className="ghost-chip">{reasonRows.length} reasons</span>
+                  <ChevronDown size={14} aria-hidden="true" className="review-insights-chevron" />
+                </span>
+              </summary>
+              <div className="review-insights-content">
+                <div className="summary-matrix review-summary-grid">
+                  <SummaryStat
+                    label={userView === "beginner" ? "Strong clues" : "High confidence"}
+                    value={highConfidenceCount}
+                    tone="good"
+                  />
+                  <SummaryStat
+                    label={userView === "beginner" ? "Needs checking" : "Medium confidence"}
+                    value={mediumConfidenceCount}
+                    tone="neutral"
+                  />
+                  <SummaryStat
+                    label={userView === "beginner" ? "Very unclear" : "Low confidence"}
+                    value={lowConfidenceCount}
+                    tone="low"
+                  />
+                </div>
+
+                <div className="review-reason-list">
+                  {reasonRows.map(([reason, count]) => (
+                    <div
+                      key={reason}
+                      className={`review-reason-row review-reason-row-${reviewReasonTone(
+                        count,
+                        maxReasonCount,
+                      )}`}
+                    >
+                      <div className="review-reason-copy">
+                        <strong>{humanize(reason)}</strong>
+                        <span>
+                          {userView === "beginner"
+                            ? "These files need a manual check before SimSuite can move them."
+                            : "Grouped by the main rule or validator stop reason."}
+                        </span>
+                      </div>
+                      <span className="ghost-chip">{count}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
-
-              <div className="review-reason-list">
-                {reasonRows.map(([reason, count]) => (
-                  <div
-                    key={reason}
-                    className={`review-reason-row review-reason-row-${reviewReasonTone(
-                      count,
-                      maxReasonCount,
-                    )}`}
-                  >
-                    <div className="review-reason-copy">
-                      <strong>{humanize(reason)}</strong>
-                      <span>
-                        {userView === "beginner"
-                          ? "These files need a manual check before SimSuite can move them."
-                          : "Grouped by the main rule or validator stop reason."}
-                      </span>
-                    </div>
-                    <span className="ghost-chip">{count}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="review-rail-actions">
-                <button
-                  type="button"
-                  className="secondary-action"
-                  onClick={() => onNavigate("creatorAudit")}
-                >
-                  <Fingerprint size={14} strokeWidth={2} />
-                  Creators
-                </button>
-                <button
-                  type="button"
-                  className="secondary-action"
-                  onClick={() => onNavigate("categoryAudit")}
-                >
-                  <Shapes size={14} strokeWidth={2} />
-                  Types
-                </button>
-                <button
-                  type="button"
-                  className="secondary-action"
-                  onClick={() => onNavigate("organize")}
-                >
-                  <Workflow size={14} strokeWidth={2} />
-                  Tidy Up
-                </button>
-              </div>
-            </div>
+            </details>
           </div>
 
           <div className="panel-card queue-panel review-stage-panel workbench-panel">
             <div className="panel-heading">
               <div>
-                <p className="eyebrow">
-                  {userView === "beginner" ? "Files to check" : "Manual queue"}
-                </p>
                 <h2>{userView === "beginner" ? "Waiting for you" : "Items waiting"}</h2>
               </div>
               <span className="ghost-chip">{items.length} items</span>
             </div>
 
-            <div className="workspace-toggles review-layout-toggles">
-              {REVIEW_LAYOUT_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className={`workspace-toggle ${reviewLayoutPreset === preset.id ? "is-active" : ""}`}
-                  onClick={() => applyReviewLayoutPreset(preset.id)}
-                  title={preset.hint}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
+            {userView !== "beginner" ? (
+              <div
+                className="workspace-toggles review-layout-toggles"
+                role="group"
+                aria-label="Queue layout"
+              >
+                {REVIEW_LAYOUT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={`workspace-toggle ${reviewLayoutPreset === preset.id ? "is-active" : ""}`}
+                    aria-pressed={reviewLayoutPreset === preset.id}
+                    onClick={() => applyReviewLayoutPreset(preset.id)}
+                    title={preset.hint}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
 
             <div className="queue-list review-queue-list">
               {items.map((item, index) => (

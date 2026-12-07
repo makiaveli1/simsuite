@@ -808,6 +808,13 @@ pub enum ApplyPlanRunLogStatus {
     DraftLog,
     Blocked,
     Cancelled,
+    Confirmed,
+    Applying,
+    Applied,
+    ApplyFailed,
+    Restoring,
+    Restored,
+    RestoreFailed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -817,6 +824,11 @@ pub enum ApplyPlanResultLogStatus {
     Skipped,
     Blocked,
     FailedBeforeChange,
+    Pending,
+    Applied,
+    Failed,
+    Restored,
+    RestoreFailed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -825,6 +837,9 @@ pub enum ApplyPlanRestoreEntryStatus {
     NotAvailable,
     DesignOnly,
     NotRestored,
+    Restoring,
+    Restored,
+    RestoreFailed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

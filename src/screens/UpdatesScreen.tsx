@@ -1288,7 +1288,6 @@ export function UpdatesScreen({
           <div className="updates-rail">
             <div className="workbench-header">
               <div>
-                <p className="eyebrow">Workspace</p>
                 <h1 className="updates-rail-title">Updates</h1>
                 <p className="updates-rail-copy">
                   {screenHelperLine("updates", userView)}
@@ -1305,11 +1304,12 @@ export function UpdatesScreen({
             </div>
 
             <div className="updates-rail-section">
-              <div className="section-label">Modes</div>
-              <div className="updates-mode-list">
+              <div className="section-label">Update queues</div>
+              <div className="updates-mode-list" role="group" aria-label="Update queues">
                 <button
                   type="button"
                   className={`action-item ${mode === "setup" ? "is-active" : ""}`}
+                  aria-pressed={mode === "setup"}
                   onClick={() => setMode("setup")}
                 >
                   <ScanSearch size={14} strokeWidth={2} className="action-item-icon" />
@@ -1319,6 +1319,7 @@ export function UpdatesScreen({
                 <button
                   type="button"
                   className={`action-item ${mode === "watching" ? "is-active" : ""}`}
+                  aria-pressed={mode === "watching"}
                   onClick={() => setMode("watching")}
                 >
                   <Eye size={14} strokeWidth={2} className="action-item-icon" />
@@ -1328,6 +1329,7 @@ export function UpdatesScreen({
                 <button
                   type="button"
                   className={`action-item ${mode === "attention" ? "is-active" : ""}`}
+                  aria-pressed={mode === "attention"}
                   onClick={() => setMode("attention")}
                 >
                   <ListChecks size={14} strokeWidth={2} className="action-item-icon" />
@@ -1337,6 +1339,7 @@ export function UpdatesScreen({
                 <button
                   type="button"
                   className={`action-item ${mode === "reminders" ? "is-active" : ""}`}
+                  aria-pressed={mode === "reminders"}
                   onClick={() => setMode("reminders")}
                 >
                   <Bookmark size={14} strokeWidth={2} className="action-item-icon" />
@@ -1431,7 +1434,6 @@ export function UpdatesScreen({
         <div className="table-header updates-stage-header">
           <div className="updates-stage-copy">
             <div>
-              <p className="eyebrow">Workspace</p>
               <h2>{modeCopy[mode].title}</h2>
               <p className="text-muted">{modeCopy[mode].body}</p>
             </div>

@@ -3,7 +3,6 @@ import {
   AlertCircle,
   CheckCircle2,
   FileWarning,
-  HeartPulse,
   Layers,
   LoaderCircle,
   RefreshCw,
@@ -219,16 +218,23 @@ export function HealthScreen({
     <section className="health-surface" aria-label="Health">
       <header className="health-header">
         <div>
-          <div className="eyebrow">
-            <HeartPulse size={14} />
-            Health
-          </div>
           <h1>What needs your eyes</h1>
           <p className="workspace-toolbar-copy">
             {screenHelperLine("health", userView)}
           </p>
         </div>
       </header>
+
+      <div
+        className={`health-verdict ${attentionAreas === 0 ? "is-clear" : "is-attention"}`}
+        role="status"
+        aria-live="polite"
+      >
+        <span className="health-verdict-mark" aria-hidden="true">
+          {attentionAreas === 0 ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+        </span>
+        <span>{verdict}</span>
+      </div>
 
       <div className="validation-preview-safety-strip">
         <ShieldCheck size={16} />
@@ -238,11 +244,6 @@ export function HealthScreen({
           happen and never authorizes file changes.
         </span>
       </div>
-
-      <p className="health-verdict" aria-live="polite">
-        {attentionAreas === 0 ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
-        {verdict}
-      </p>
 
       <div className="health-summary-rows" aria-label="Health areas">
         {rows.map((row) => (
@@ -261,7 +262,7 @@ export function HealthScreen({
             </span>
             <button
               type="button"
-              className="secondary-action"
+              className="secondary-action health-row-action"
               onClick={() => onNavigate(row.actionScreen)}
             >
               {row.actionLabel}

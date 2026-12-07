@@ -336,22 +336,10 @@ export function SettingsScreen({
     <div className="screen-shell settings-screen">
       <header className="screen-header-row">
         <div className="screen-title-group">
-          <span className="section-label">
-            <SlidersHorizontal size={14} strokeWidth={2} />
-            Personal setup
-          </span>
-          <div>
-            <h1>Settings</h1>
-            <p className="workspace-toolbar-copy">
-              {screenHelperLine("settings", experienceMode)}
-            </p>
-          </div>
-        </div>
-
-        <div className="workspace-toolbar-chip-group settings-header-chips">
-          <span className="workspace-status-chip">{activeView.label} mode</span>
-          <span className="workspace-status-chip">{activeDensity.label} size</span>
-          <span className="workspace-status-chip">{activeTheme.label}</span>
+          <h1>Settings</h1>
+          <p className="workspace-toolbar-copy">
+            {screenHelperLine("settings", experienceMode)}
+          </p>
         </div>
       </header>
 
@@ -373,7 +361,7 @@ export function SettingsScreen({
                 </p>
               </div>
 
-              <div className="settings-section-list" aria-label="Settings sections">
+              <div className="settings-section-list" role="group" aria-label="Settings sections">
                 {settingsSections.map((section) => {
                   const Icon = section.icon;
                   return (
@@ -483,7 +471,7 @@ export function SettingsScreen({
                 </p>
               </div>
 
-              <div className="settings-section-list" aria-label="Settings sections">
+              <div className="settings-section-list" role="group" aria-label="Settings sections">
                 {settingsSections.map((section) => {
                   const Icon = section.icon;
                   return (
@@ -676,7 +664,7 @@ function SettingsExperienceSection({
         </div>
       )}
 
-      <div className="settings-view-grid" role="tablist" aria-label="User view">
+      <div className="settings-view-grid" role="group" aria-label="Experience modes">
         {EXPERIENCE_MODE_ORDER.map((mode) => {
           const profile = EXPERIENCE_MODE_PROFILES[mode];
           const card = EXPERIENCE_CARDS[mode];
@@ -685,6 +673,7 @@ function SettingsExperienceSection({
               key={mode}
               type="button"
               className={`settings-view-card ${experienceMode === mode ? "is-active" : ""}`}
+              aria-pressed={experienceMode === mode}
               onClick={() => handleModeChange(mode)}
               whileHover={hoverLift}
               whileTap={tapPress}
@@ -751,12 +740,13 @@ function SettingsAppearanceSection({
         </p>
       </div>
 
-      <div className="theme-strip settings-theme-strip">
+      <div className="theme-strip settings-theme-strip" role="group" aria-label="Color themes">
         {UI_THEMES.map((item) => (
           <Tooltip key={item.id} content={`${item.label}: ${item.hint}`} side="top">
             <m.button
               type="button"
               className={`theme-chip ${theme === item.id ? "is-active" : ""}`}
+              aria-pressed={theme === item.id}
               onClick={() => onThemeChange(item.id)}
               whileHover={hoverLift}
               whileTap={tapPress}
@@ -826,12 +816,13 @@ function SettingsDensitySection({
         </p>
       </div>
 
-      <div className="segmented-control" role="tablist" aria-label="Density">
+      <div className="segmented-control settings-density-options" role="group" aria-label="Workspace size">
         {DENSITIES.map((item) => (
           <Tooltip key={item.id} content={item.hint} side="top">
             <m.button
               type="button"
               className={`segment-button ${density === item.id ? "is-active" : ""}`}
+              aria-pressed={density === item.id}
               onClick={() => onDensityChange(item.id)}
               whileHover={hoverLift}
               whileTap={tapPress}

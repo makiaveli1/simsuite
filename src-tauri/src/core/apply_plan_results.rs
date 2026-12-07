@@ -70,6 +70,120 @@ pub fn create_apply_plan_run_log(
         .ok_or_else(|| AppError::Message("ApplyPlan run log could not be reloaded.".to_owned()))
 }
 
+pub(crate) fn transition_apply_plan_run_status(
+    connection: &Connection,
+    run_id: i64,
+    expected_status: ApplyPlanRunLogStatus,
+    new_status: ApplyPlanRunLogStatus,
+    applied_items: i64,
+    failed_items: i64,
+    restored_items: i64,
+) -> AppResult<PersistedApplyPlanRun> {
+    let current = get_apply_plan_run(connection, run_id)?
+        .ok_or_else(|| AppError::Message(format!("ApplyPlan run log {run_id} was not found.")))?;
+    if current.status != expected_status {
+        return Err(AppError::Message(format!(
+            "ApplyPlan run {run_id} status changed before lifecycle transition."
+        )));
+    }
+
+    let allowed_transition = matches!(
+        (expected_status.clone(), new_status.clone()),
+        (ApplyPlanRunLogStatus::DraftLog, ApplyPlanRunLogStatus::Confirmed)
+            | (ApplyPlanRunLogStatus::Confirmed, ApplyPlanRunLogStatus::Applying)
+            | (ApplyPlanRunLogStatus::Confirmed, ApplyPlanRunLogStatus::ApplyFailed)
+            | (ApplyPlanRunLogStatus::Applying, ApplyPlanRunLogStatus::Applied)
+            | (ApplyPlanRunLogStatus::Applying, ApplyPlanRunLogStatus::ApplyFailed)
+            | (ApplyPlanRunLogStatus::Applied, ApplyPlanRunLogStatus::Restoring)
+            | (ApplyPlanRunLogStatus::ApplyFailed, ApplyPlanRunLogStatus::Restoring)
+            | (ApplyPlanRunLogStatus::Restoring, ApplyPlanRunLogStatus::Restoring)
+            | (ApplyPlanRunLogStatus::Restoring, ApplyPlanRunLogStatus::Restored)
+            | (ApplyPlanRunLogStatus::Restoring, ApplyPlanRunLogStatus::RestoreFailed)
+    );
+    if !allowed_transition {
+        return Err(AppError::Message(format!(
+            "Unsupported ApplyPlan run lifecycle transition: {} -> {}.",
+            run_status_value(&expected_status),
+            run_status_value(&new_status)
+        )));
+    }
+
+    if applied_items < current.applied_items
+        || failed_items < current.failed_items
+        || restored_items < current.restored_items
+        || applied_items < 0
+        || failed_items < 0
+        || restored_items < 0
+        || applied_items > current.total_items
+        || failed_items > current.total_items
+        || restored_items > applied_items
+    {
+        return Err(AppError::Message(
+            "ApplyPlan run lifecycle counts must be non-negative, monotonic, and within the plan total."
+                .to_owned(),
+        ));
+    }
+    if matches!(new_status.clone(), ApplyPlanRunLogStatus::Restoring)
+        && (applied_items == 0 || restored_items >= applied_items)
+    {
+        return Err(AppError::Message(
+            "An ApplyPlan run can enter restoring only while an applied item remains."
+                .to_owned(),
+        ));
+    }
+    if matches!(new_status.clone(), ApplyPlanRunLogStatus::Restored)
+        && (applied_items == 0 || restored_items != applied_items)
+    {
+        return Err(AppError::Message(
+            "An ApplyPlan run can be marked restored only after every applied item is restored."
+                .to_owned(),
+        ));
+    }
+
+    let now = Utc::now().to_rfc3339();
+    let confirmed_at = (new_status == ApplyPlanRunLogStatus::Confirmed).then_some(now.as_str());
+    let started_at = (new_status == ApplyPlanRunLogStatus::Applying).then_some(now.as_str());
+    let terminal = matches!(
+        new_status.clone(),
+        ApplyPlanRunLogStatus::Applied
+            | ApplyPlanRunLogStatus::ApplyFailed
+            | ApplyPlanRunLogStatus::Restored
+            | ApplyPlanRunLogStatus::RestoreFailed
+    );
+    let changed = connection.execute(
+        "UPDATE apply_plan_runs
+         SET status = ?1,
+             confirmed_at = COALESCE(?2, confirmed_at),
+             started_at = COALESCE(?3, started_at),
+             finished_at = CASE WHEN ?4 = 1 THEN ?5 ELSE finished_at END,
+             applied_items = ?6,
+             failed_items = ?7,
+             restored_items = ?8,
+             updated_at = ?5
+         WHERE id = ?9 AND status = ?10",
+        params![
+            run_status_value(&new_status),
+            confirmed_at,
+            started_at,
+            if terminal { 1_i64 } else { 0_i64 },
+            now,
+            applied_items,
+            failed_items,
+            restored_items,
+            run_id,
+            run_status_value(&expected_status),
+        ],
+    )?;
+    if changed != 1 {
+        return Err(AppError::Message(format!(
+            "ApplyPlan run {run_id} was not updated by its lifecycle transition."
+        )));
+    }
+
+    get_apply_plan_run(connection, run_id)?
+        .ok_or_else(|| AppError::Message("ApplyPlan run log could not be reloaded.".to_owned()))
+}
+
 pub fn list_apply_plan_run_logs(
     connection: &Connection,
     request: ListApplyPlanRunLogsRequest,
@@ -335,6 +449,83 @@ pub fn record_apply_plan_restore_entry(
     })
 }
 
+pub(crate) fn transition_apply_plan_restore_entry_status(
+    connection: &Connection,
+    run_id: i64,
+    entry_id: i64,
+    expected_status: ApplyPlanRestoreEntryStatus,
+    new_status: ApplyPlanRestoreEntryStatus,
+    error_code: Option<&str>,
+    error_message: Option<&str>,
+) -> AppResult<PersistedApplyPlanRestoreEntry> {
+    let current = get_apply_plan_restore_entry(connection, entry_id)?.ok_or_else(|| {
+        AppError::Message(format!("ApplyPlan restore entry {entry_id} was not found."))
+    })?;
+    if current.apply_plan_run_id != run_id || current.restore_status != expected_status {
+        return Err(AppError::Message(
+            "ApplyPlan restore entry scope or status changed before lifecycle transition."
+                .to_owned(),
+        ));
+    }
+
+    let transition_allowed = matches!(
+        (expected_status.clone(), new_status.clone()),
+        (ApplyPlanRestoreEntryStatus::NotRestored, ApplyPlanRestoreEntryStatus::Restoring)
+            | (ApplyPlanRestoreEntryStatus::Restoring, ApplyPlanRestoreEntryStatus::Restored)
+            | (ApplyPlanRestoreEntryStatus::Restoring, ApplyPlanRestoreEntryStatus::RestoreFailed)
+    );
+    if !transition_allowed {
+        return Err(AppError::Message(format!(
+            "Unsupported ApplyPlan restore-entry transition: {} -> {}.",
+            restore_status_value(&expected_status),
+            restore_status_value(&new_status)
+        )));
+    }
+
+    let now = Utc::now().to_rfc3339();
+    let restored_at = (new_status == ApplyPlanRestoreEntryStatus::Restored).then_some(now.as_str());
+    let failed_at =
+        (new_status == ApplyPlanRestoreEntryStatus::RestoreFailed).then_some(now.as_str());
+    let error_code =
+        (new_status == ApplyPlanRestoreEntryStatus::RestoreFailed)
+            .then_some(error_code)
+            .flatten();
+    let error_message =
+        (new_status == ApplyPlanRestoreEntryStatus::RestoreFailed)
+            .then_some(error_message)
+            .flatten();
+    let changed = connection.execute(
+        "UPDATE apply_plan_restore_entries
+         SET restore_status = ?1,
+             restore_error_code = ?2,
+             restore_error_message = ?3,
+             restored_at = COALESCE(?4, restored_at),
+             failed_at = COALESCE(?5, failed_at),
+             updated_at = ?6
+         WHERE id = ?7 AND apply_plan_run_id = ?8 AND restore_status = ?9",
+        params![
+            restore_status_value(&new_status),
+            error_code,
+            error_message,
+            restored_at,
+            failed_at,
+            now,
+            entry_id,
+            run_id,
+            restore_status_value(&expected_status),
+        ],
+    )?;
+    if changed != 1 {
+        return Err(AppError::Message(format!(
+            "ApplyPlan restore entry {entry_id} was not updated by lifecycle transition."
+        )));
+    }
+
+    get_apply_plan_restore_entry(connection, entry_id)?.ok_or_else(|| {
+        AppError::Message("ApplyPlan restore entry could not be reloaded.".to_owned())
+    })
+}
+
 pub fn list_apply_plan_restore_entries(
     connection: &Connection,
     request: ListApplyPlanRestoreEntriesRequest,
@@ -594,8 +785,15 @@ fn parse_run_status(value: &str) -> AppResult<ApplyPlanRunLogStatus> {
         "draft_log" => Ok(ApplyPlanRunLogStatus::DraftLog),
         "blocked" => Ok(ApplyPlanRunLogStatus::Blocked),
         "cancelled" => Ok(ApplyPlanRunLogStatus::Cancelled),
+        "confirmed" => Ok(ApplyPlanRunLogStatus::Confirmed),
+        "applying" => Ok(ApplyPlanRunLogStatus::Applying),
+        "applied" => Ok(ApplyPlanRunLogStatus::Applied),
+        "apply_failed" => Ok(ApplyPlanRunLogStatus::ApplyFailed),
+        "restoring" => Ok(ApplyPlanRunLogStatus::Restoring),
+        "restored" => Ok(ApplyPlanRunLogStatus::Restored),
+        "restore_failed" => Ok(ApplyPlanRunLogStatus::RestoreFailed),
         _ => Err(AppError::Message(format!(
-            "Unsupported DB-only ApplyPlan run status for v1: {value}"
+            "Unsupported ApplyPlan run status for v1: {value}"
         ))),
     }
 }
@@ -606,8 +804,13 @@ fn parse_result_status(value: &str) -> AppResult<ApplyPlanResultLogStatus> {
         "skipped" => Ok(ApplyPlanResultLogStatus::Skipped),
         "blocked" => Ok(ApplyPlanResultLogStatus::Blocked),
         "failed_before_change" => Ok(ApplyPlanResultLogStatus::FailedBeforeChange),
+        "pending" => Ok(ApplyPlanResultLogStatus::Pending),
+        "applied" => Ok(ApplyPlanResultLogStatus::Applied),
+        "failed" => Ok(ApplyPlanResultLogStatus::Failed),
+        "restored" => Ok(ApplyPlanResultLogStatus::Restored),
+        "restore_failed" => Ok(ApplyPlanResultLogStatus::RestoreFailed),
         _ => Err(AppError::Message(format!(
-            "Unsupported DB-only ApplyPlan result status for v1: {value}"
+            "Unsupported ApplyPlan result status for v1: {value}"
         ))),
     }
 }
@@ -617,8 +820,11 @@ fn parse_restore_status(value: &str) -> AppResult<ApplyPlanRestoreEntryStatus> {
         "not_available" => Ok(ApplyPlanRestoreEntryStatus::NotAvailable),
         "design_only" => Ok(ApplyPlanRestoreEntryStatus::DesignOnly),
         "not_restored" => Ok(ApplyPlanRestoreEntryStatus::NotRestored),
+        "restoring" => Ok(ApplyPlanRestoreEntryStatus::Restoring),
+        "restored" => Ok(ApplyPlanRestoreEntryStatus::Restored),
+        "restore_failed" => Ok(ApplyPlanRestoreEntryStatus::RestoreFailed),
         _ => Err(AppError::Message(format!(
-            "Unsupported DB-only ApplyPlan restore status for v1: {value}"
+            "Unsupported ApplyPlan restore status for v1: {value}"
         ))),
     }
 }
@@ -628,6 +834,13 @@ fn run_status_value(status: &ApplyPlanRunLogStatus) -> &'static str {
         ApplyPlanRunLogStatus::DraftLog => "draft_log",
         ApplyPlanRunLogStatus::Blocked => "blocked",
         ApplyPlanRunLogStatus::Cancelled => "cancelled",
+        ApplyPlanRunLogStatus::Confirmed => "confirmed",
+        ApplyPlanRunLogStatus::Applying => "applying",
+        ApplyPlanRunLogStatus::Applied => "applied",
+        ApplyPlanRunLogStatus::ApplyFailed => "apply_failed",
+        ApplyPlanRunLogStatus::Restoring => "restoring",
+        ApplyPlanRunLogStatus::Restored => "restored",
+        ApplyPlanRunLogStatus::RestoreFailed => "restore_failed",
     }
 }
 
@@ -637,6 +850,11 @@ fn result_status_value(status: &ApplyPlanResultLogStatus) -> &'static str {
         ApplyPlanResultLogStatus::Skipped => "skipped",
         ApplyPlanResultLogStatus::Blocked => "blocked",
         ApplyPlanResultLogStatus::FailedBeforeChange => "failed_before_change",
+        ApplyPlanResultLogStatus::Pending => "pending",
+        ApplyPlanResultLogStatus::Applied => "applied",
+        ApplyPlanResultLogStatus::Failed => "failed",
+        ApplyPlanResultLogStatus::Restored => "restored",
+        ApplyPlanResultLogStatus::RestoreFailed => "restore_failed",
     }
 }
 
@@ -645,6 +863,9 @@ fn restore_status_value(status: &ApplyPlanRestoreEntryStatus) -> &'static str {
         ApplyPlanRestoreEntryStatus::NotAvailable => "not_available",
         ApplyPlanRestoreEntryStatus::DesignOnly => "design_only",
         ApplyPlanRestoreEntryStatus::NotRestored => "not_restored",
+        ApplyPlanRestoreEntryStatus::Restoring => "restoring",
+        ApplyPlanRestoreEntryStatus::Restored => "restored",
+        ApplyPlanRestoreEntryStatus::RestoreFailed => "restore_failed",
     }
 }
 
@@ -842,12 +1063,20 @@ mod tests {
     }
 
     #[test]
-    fn run_log_rejects_execution_statuses() {
+    fn run_log_accepts_backend_execution_lifecycle_statuses() {
         let connection = memory_connection();
         let plan_id = insert_saved_plan(&connection, "preview_only_source");
 
-        for status in ["confirmed", "applying", "applied", "restored"] {
-            let error = create_apply_plan_run_log(
+        for status in [
+            "confirmed",
+            "applying",
+            "applied",
+            "apply_failed",
+            "restoring",
+            "restored",
+            "restore_failed",
+        ] {
+            let run = create_apply_plan_run_log(
                 &connection,
                 CreateApplyPlanRunLogRequest {
                     apply_plan_id: plan_id,
@@ -860,19 +1089,50 @@ mod tests {
                     summary: None,
                 },
             )
-            .expect_err("execution status rejected");
-            assert!(error.to_string().contains(status));
+            .unwrap_or_else(|error| panic!("run status {status} was rejected: {error}"));
+            assert_eq!(run_status_value(&run.status), status);
         }
     }
 
     #[test]
-    fn result_logs_accept_only_non_execution_statuses() {
+    fn run_log_rejects_unknown_status() {
+        let connection = memory_connection();
+        let plan_id = insert_saved_plan(&connection, "preview_only_source");
+        let error = create_apply_plan_run_log(
+            &connection,
+            CreateApplyPlanRunLogRequest {
+                apply_plan_id: plan_id,
+                status: Some("unknown".to_owned()),
+                backup_strategy: None,
+                confirmation_token: None,
+                total_items: None,
+                skipped_items: None,
+                failed_items: None,
+                summary: None,
+            },
+        )
+        .expect_err("unknown status rejected");
+        assert!(error.to_string().contains("unknown"));
+    }
+
+    #[test]
+    fn result_logs_accept_legacy_and_fixture_execution_statuses() {
         let connection = memory_connection();
         let plan_id = insert_saved_plan(&connection, "preview_only_source");
         let item_id = insert_plan_item(&connection, plan_id);
         let run = create_run(&connection, plan_id);
 
-        for status in ["pending_log", "skipped", "blocked", "failed_before_change"] {
+        for status in [
+            "pending_log",
+            "skipped",
+            "blocked",
+            "failed_before_change",
+            "pending",
+            "applied",
+            "failed",
+            "restored",
+            "restore_failed",
+        ] {
             let result = record_apply_plan_result_log(
                 &connection,
                 RecordApplyPlanResultLogRequest {
@@ -891,6 +1151,7 @@ mod tests {
             .expect("record result");
             assert_eq!(result.apply_plan_run_id, run.id);
             assert_eq!(result.apply_plan_item_id, Some(item_id));
+            assert_eq!(result_status_value(&result.result_status), status);
         }
 
         let results = list_apply_plan_result_logs(
@@ -900,11 +1161,11 @@ mod tests {
             },
         )
         .expect("list results");
-        assert_eq!(results.len(), 4);
+        assert_eq!(results.len(), 9);
     }
 
     #[test]
-    fn result_log_rejects_applied_status_and_empty_summary() {
+    fn result_log_rejects_unknown_status_and_empty_summary() {
         let connection = memory_connection();
         let plan_id = insert_saved_plan(&connection, "preview_only_source");
         let run = create_run(&connection, plan_id);
@@ -915,7 +1176,7 @@ mod tests {
                 apply_plan_run_id: run.id,
                 apply_plan_item_id: None,
                 operation_kind: "future_move_preview".to_owned(),
-                result_status: "applied".to_owned(),
+                result_status: "unknown".to_owned(),
                 source_path_at_execution: None,
                 destination_path_at_execution: None,
                 backup_path: None,
@@ -924,8 +1185,8 @@ mod tests {
                 user_summary: "Should not save.".to_owned(),
             },
         )
-        .expect_err("applied rejected");
-        assert!(error.to_string().contains("applied"));
+        .expect_err("unknown rejected");
+        assert!(error.to_string().contains("unknown"));
 
         let error = record_apply_plan_result_log(
             &connection,
@@ -947,7 +1208,147 @@ mod tests {
     }
 
     #[test]
-    fn restore_entries_accept_only_design_safe_statuses() {
+    fn restore_entry_transitions_record_success_failure_and_reject_stale_scope() {
+        let connection = memory_connection();
+        let plan_id = insert_saved_plan(&connection, "preview_only_source");
+        let item_id = insert_plan_item(&connection, plan_id);
+        let run = create_run(&connection, plan_id);
+        let other_run = create_run(&connection, plan_id);
+        let result = record_apply_plan_result_log(
+            &connection,
+            RecordApplyPlanResultLogRequest {
+                apply_plan_run_id: run.id,
+                apply_plan_item_id: Some(item_id),
+                operation_kind: "fixture_move".to_owned(),
+                result_status: "applied".to_owned(),
+                source_path_at_execution: None,
+                destination_path_at_execution: None,
+                backup_path: None,
+                error_code: None,
+                error_message: None,
+                user_summary: "Fixture operation applied.".to_owned(),
+            },
+        )
+        .expect("record result");
+        let entry = record_apply_plan_restore_entry(
+            &connection,
+            RecordApplyPlanRestoreEntryRequest {
+                apply_plan_run_id: run.id,
+                apply_plan_result_id: Some(result.id),
+                apply_plan_item_id: Some(item_id),
+                original_source_path: "fixture/source.package".to_owned(),
+                destination_path_at_execution: Some("fixture/destination.package".to_owned()),
+                backup_path: Some("fixture/backup.package".to_owned()),
+                file_hash_before: Some("hash-before".to_owned()),
+                file_size_before: Some(12),
+                operation_kind: "fixture_move".to_owned(),
+                operation_result_status: "applied".to_owned(),
+                restore_status: "not_restored".to_owned(),
+                restore_error_code: None,
+                restore_error_message: None,
+            },
+        )
+        .expect("record restore entry");
+
+        let restoring = transition_apply_plan_restore_entry_status(
+            &connection,
+            run.id,
+            entry.id,
+            ApplyPlanRestoreEntryStatus::NotRestored,
+            ApplyPlanRestoreEntryStatus::Restoring,
+            None,
+            None,
+        )
+        .expect("begin restore");
+        assert_eq!(restoring.restore_status, ApplyPlanRestoreEntryStatus::Restoring);
+
+        let restored = transition_apply_plan_restore_entry_status(
+            &connection,
+            run.id,
+            entry.id,
+            ApplyPlanRestoreEntryStatus::Restoring,
+            ApplyPlanRestoreEntryStatus::Restored,
+            None,
+            None,
+        )
+        .expect("finish restore");
+        assert!(restored.restored_at.is_some());
+        assert!(restored.failed_at.is_none());
+        assert_eq!(restored.restore_error_code, None);
+        assert_eq!(restored.restore_status, ApplyPlanRestoreEntryStatus::Restored);
+
+        let failed_entry = record_apply_plan_restore_entry(
+            &connection,
+            RecordApplyPlanRestoreEntryRequest {
+                apply_plan_run_id: run.id,
+                apply_plan_result_id: Some(result.id),
+                apply_plan_item_id: Some(item_id),
+                original_source_path: "fixture/another-source.package".to_owned(),
+                destination_path_at_execution: Some("fixture/another-destination.package".to_owned()),
+                backup_path: Some("fixture/another-backup.package".to_owned()),
+                file_hash_before: Some("another-hash".to_owned()),
+                file_size_before: Some(20),
+                operation_kind: "fixture_move".to_owned(),
+                operation_result_status: "applied".to_owned(),
+                restore_status: "not_restored".to_owned(),
+                restore_error_code: None,
+                restore_error_message: None,
+            },
+        )
+        .expect("record second restore entry");
+        let invalid_transition = transition_apply_plan_restore_entry_status(
+            &connection,
+            run.id,
+            failed_entry.id,
+            ApplyPlanRestoreEntryStatus::NotRestored,
+            ApplyPlanRestoreEntryStatus::Restored,
+            None,
+            None,
+        )
+        .expect_err("restore must enter restoring first");
+        assert!(invalid_transition.to_string().contains("Unsupported"));
+
+        transition_apply_plan_restore_entry_status(
+            &connection,
+            run.id,
+            failed_entry.id,
+            ApplyPlanRestoreEntryStatus::NotRestored,
+            ApplyPlanRestoreEntryStatus::Restoring,
+            None,
+            None,
+        )
+        .expect("begin second restore");
+        let failed = transition_apply_plan_restore_entry_status(
+            &connection,
+            run.id,
+            failed_entry.id,
+            ApplyPlanRestoreEntryStatus::Restoring,
+            ApplyPlanRestoreEntryStatus::RestoreFailed,
+            Some("fixture_restore_failed"),
+            Some("Fixture restore verification failed."),
+        )
+        .expect("record failed restore");
+        assert_eq!(failed.restore_status, ApplyPlanRestoreEntryStatus::RestoreFailed);
+        assert!(failed.failed_at.is_some());
+        assert!(failed.restored_at.is_none());
+        assert_eq!(failed.restore_error_code.as_deref(), Some("fixture_restore_failed"));
+        assert_eq!(failed.restore_error_message.as_deref(), Some("Fixture restore verification failed."));
+
+        let stale_scope = transition_apply_plan_restore_entry_status(
+            &connection,
+            other_run.id,
+            entry.id,
+            ApplyPlanRestoreEntryStatus::Restored,
+            ApplyPlanRestoreEntryStatus::RestoreFailed,
+            Some("wrong_run"),
+            Some("must not update another run"),
+        )
+        .expect_err("wrong run scope rejected");
+        assert!(stale_scope.to_string().contains("scope or status changed"));
+    }
+
+    #[test]
+    fn restore_entries_accept_legacy_and_fixture_execution_statuses() {
         let connection = memory_connection();
         let plan_id = insert_saved_plan(&connection, "preview_only_source");
         let item_id = insert_plan_item(&connection, plan_id);
@@ -969,7 +1370,13 @@ mod tests {
         )
         .expect("record result");
 
-        for status in ["not_available", "design_only", "not_restored"] {
+        for (operation_result_status, status) in [
+            ("blocked", "not_available"),
+            ("pending", "not_restored"),
+            ("applied", "restoring"),
+            ("restored", "restored"),
+            ("restore_failed", "restore_failed"),
+        ] {
             let entry = record_apply_plan_restore_entry(
                 &connection,
                 RecordApplyPlanRestoreEntryRequest {
@@ -982,7 +1389,7 @@ mod tests {
                     file_hash_before: None,
                     file_size_before: Some(10),
                     operation_kind: "future_move_preview".to_owned(),
-                    operation_result_status: "blocked".to_owned(),
+                    operation_result_status: operation_result_status.to_owned(),
                     restore_status: status.to_owned(),
                     restore_error_code: None,
                     restore_error_message: None,
@@ -1000,11 +1407,11 @@ mod tests {
             },
         )
         .expect("list entries");
-        assert_eq!(entries.len(), 3);
+        assert_eq!(entries.len(), 5);
     }
 
     #[test]
-    fn restore_entry_rejects_restored_status_and_mismatched_result() {
+    fn restore_entry_rejects_unknown_status_and_mismatched_result() {
         let connection = memory_connection();
         let plan_id = insert_saved_plan(&connection, "preview_only_source");
         let item_id = insert_plan_item(&connection, plan_id);
@@ -1041,13 +1448,13 @@ mod tests {
                 file_size_before: None,
                 operation_kind: "future_move_preview".to_owned(),
                 operation_result_status: "blocked".to_owned(),
-                restore_status: "restored".to_owned(),
+                restore_status: "unknown".to_owned(),
                 restore_error_code: None,
                 restore_error_message: None,
             },
         )
-        .expect_err("restored rejected");
-        assert!(error.to_string().contains("restored"));
+        .expect_err("unknown rejected");
+        assert!(error.to_string().contains("unknown"));
 
         let error = record_apply_plan_restore_entry(
             &connection,

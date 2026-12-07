@@ -102,13 +102,28 @@ npm run desktop:smoke:fixtures
 
 Canonical Destination Validation V1 is implemented and wired into validation
 preview on the feature branch, including source proof and link/shape policy.
-The remaining mandatory step before any real Apply executor is the **narrow
-move-only Apply V1 exposure design**: exact eligible move list, explicit user
-confirmation, short-lived backend-issued token consumption, copy-backup-first
-execution, backend-observed per-file result logs, and one-run-scoped Restore —
-with delete, quarantine, replace, auto-update, and AI file decisions staying
-out. That design needs explicit review before any code, as does PR29's
-real-move executor spike.
+
+As of 2026-11-06, the **narrow move-only Apply V1 exposure design** is complete
+and reviewed in `docs/planning/APPLY_V1_EXPOSURE_DESIGN.md`, and its approved
+backend surface exists as a fixture-only prototype: backend move eligibility
+bound into the operation-set hash, migrations `0008`/`0009` adding the
+run/result/restore lifecycle without disturbing legacy rows, and a private
+executor that performs sequential copy-backup-first verified moves, records
+observed per-file outcomes, stops at the first failure, refuses replay and stale
+operation sets, and restores only same-run entries without overwriting an
+existing target. Registered verification passed on that implementation revision
+(`cargo check`, `test:unit`, `cargo test`), and nothing is exposed: no Tauri
+command, UI, or real Mods/Tray path was enabled.
+
+Known limitations before a UI consumes this data: executor result rows leave
+`apply_plan_item_id` and the execution path columns empty, and the backup and
+move phases share one `applied` status, so those rows are not yet attributable
+to a file or a phase in code.
+
+The next step is a product decision, not more fixture work: production executor
+wiring (canonical path checks at execution time, run-scoped locking, and command
+surface exposure) or a read-only UI for per-file results. Both cross the boundary
+this prototype deliberately held and need review first.
 
 ## Recent backend safety gate
 
@@ -117,3 +132,20 @@ Backend Command Gating V1 is now implemented at the Tauri command boundary. Curr
 ## Recent backend provenance gate
 
 Plan Hash / Provenance V1 is now implemented for newly saved ApplyPlans. The backend computes a SHA-256 hash over a canonical preview identity that includes source scope, preview-time folder configuration, context trail, saved item/source/destination data, item signals/blockers, source file snapshots, and active rule/seed/settings version evidence. Provenance distinguishes `backend_generated_sorting_preview` from `client_supplied_preview`; future confirmation must accept only backend-generated provenance. Full provenance stays server-side; normal frontend responses expose only hash metadata. The hash/provenance columns are immutable once set. Validation blocks future confirmation if the stored hash/provenance is missing or no longer matches the persisted preview snapshot. This does not enable Apply, Restore, backup execution, confirmation tokens, result logs, restore logs, folder creation, or file mutation.
+
+## Recent desktop automation finding (2026-10-10; app-side CSS fix landed and verified)
+
+The ambient `ThemeBackdrop` runs five infinite JS-driven motion animations that rewrite inline `style` attributes every animation frame - about 600 DOM mutations per second, forever, on every screen. A MutationObserver probe measured 915 records in 1.5 seconds, all on the backdrop layers, while every functional UI element stayed present and healthy. This does two things:
+
+1. msedgedriver XPath lookups and per-element visibility polls stall until their 30-second timeouts against that perpetual DOM churn, which made the base desktop smoke fail at a different random step on nearly every run. CSS-selector and `executeScript` queries stay immune. Reproduction: run `npm run desktop:smoke:fixtures` before the 2026-10-10 harness fix and watch the moving `Wait timed out after 30xxx ms` failures.
+2. The app pays a constant main-thread requestAnimationFrame and style-recalc cost on every screen, even when idle.
+
+`scripts/desktop/desktop-smoke.mjs` now resolves its hot-path element lookups (findVisibleButton, findVisibleQueueRow, clickDownloadsLane, clickUpdatesMode, tryClickVisibleButtonIfEnabled, and the special/blocked queue fallbacks) with in-page script queries, and treats `element not interactable` clicks as a signal to use the script-click fallback. The base smoke passed twice consecutively against the release build after this change.
+
+App-side fix landed and verified 2026-10-10: the five backdrop animations moved from JS-driven motion to CSS `@keyframes` on `transform`/`opacity` only (`ThemeBackdrop.tsx` now renders plain `div`s with theme-derived CSS custom properties from `motion.ts`; `globals.css` holds the five `theme-backdrop-*-motion` keyframes plus a `prefers-reduced-motion` block that sets `animation: none` on all five layers). The theme-contrast smoke against the fresh release build measured zero inline-style mutations on both Build/Buy and Sunroom with the per-theme durations preserved (Build/Buy `[16, 20, 18, 9, 12.96]`s; Sunroom `[22, 26, 24, 10, 17.28]`s), all contrast and narrow-layout checks passing; the base smoke also passed on the same binary. Harness workaround status: the in-page-query lookups in `desktop-smoke.mjs` stay in place and are harmless now that the DOM churn is gone; whether to revert them to plain WebDriver locators is optional follow-up, not required.
+
+Follow-up verification environment issue (2026-10-12; updated 2026-10-19): the supported hoisted pnpm layout makes root `selenium-webdriver@4.43.0` resolve, `pnpm run build` passes, and lockfile resolutions remain unchanged. Windows-path diagnosis traced the original WinError 448 to Rustup's `cargo.exe` shim: `C:\Users\likwi\.cargo\bin\cargo.exe` is a symbolic-link reparse point (`0xa000000c`) targeting `rustup.exe`. The actual toolchain `cargo.exe` is a regular file, and `rustup.exe run stable cargo check --locked --offline` passes.
+
+The fixture-backed ThemeContrast smoke passes against the existing release binary using a temporary process-local PATH preferring the real toolchain and `run-tauri-smoke.ps1 -ThemeContrast -SkipBuild`: Build/Buy and Sunroom report `styleMutations: 0`, preserve their expected animation durations, and pass contrast and narrow-layout checks. The default smoke invocation spent its bounded run rebuilding Wix/NSIS bundles and timed out during packaging; the `-SkipBuild` run completed successfully. An earlier forced pnpm relink and safe file read also hit WinError 448 at the generated `.pnpm/node_modules/lz-string` path.
+
+A reversible current-user PATH entry was added so `C:\Users\likwi\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin` precedes `C:\Users\likwi\.cargo\bin`; Machine PATH and other User PATH entries were preserved. The registered `verify` workflow subsequently passed in job `job_112846b18d0f4591a5f104abdd355db4` with `cargo check`, `test:unit`, and `cargo test` all passing and a stable exact-state fingerprint. No Rustup shim, Machine PATH, ACL, or Windows trust setting was modified.

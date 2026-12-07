@@ -1,0 +1,5 @@
+allowBuilds:
+  esbuild: true
+nodeLinker: hoisted
+overrides:
+  "@babel/helper-compilation-targets>lru-cache": "5.1.1"

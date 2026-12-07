@@ -19,6 +19,10 @@ const APPLY_PLAN_HASH_PROVENANCE_SCHEMA_SQL: &str =
     include_str!("../../../database/migrations/0006_applyplan_hash_provenance_v1.sql");
 const APPLY_PLAN_PREVIEW_SNAPSHOTS_SCHEMA_SQL: &str =
     include_str!("../../../database/migrations/0007_applyplan_preview_snapshots_v2.sql");
+const APPLY_PLAN_FIXTURE_EXECUTION_STATES_SCHEMA_SQL: &str =
+    include_str!("../../../database/migrations/0008_applyplan_fixture_execution_states.sql");
+const APPLY_PLAN_FIXTURE_OUTCOME_STATUSES_SCHEMA_SQL: &str =
+    include_str!("../../../database/migrations/0009_applyplan_fixture_outcome_statuses.sql");
 
 #[derive(Debug, Clone)]
 pub struct UserCategoryOverride {
@@ -151,6 +155,36 @@ pub fn initialize(connection: &mut Connection) -> AppResult<()> {
         connection.execute(
             "INSERT INTO schema_migrations (version, name) VALUES (?1, ?2)",
             params![7_i64, "applyplan_preview_snapshots_v2"],
+        )?;
+    }
+
+    let v8_exists: Option<i64> = connection
+        .query_row(
+            "SELECT version FROM schema_migrations WHERE version = 8",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?;
+    if v8_exists.is_none() {
+        ensure_apply_plan_fixture_execution_status_schema(connection)?;
+        connection.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (?1, ?2)",
+            params![8_i64, "applyplan_fixture_execution_states"],
+        )?;
+    }
+
+    let v9_exists: Option<i64> = connection
+        .query_row(
+            "SELECT version FROM schema_migrations WHERE version = 9",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?;
+    if v9_exists.is_none() {
+        ensure_apply_plan_fixture_outcome_status_schema(connection)?;
+        connection.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (?1, ?2)",
+            params![9_i64, "applyplan_fixture_outcome_statuses"],
         )?;
     }
 
@@ -398,6 +432,135 @@ fn ensure_apply_plan_preview_snapshot_schema(connection: &Connection) -> AppResu
         )?;
     }
 
+    Ok(())
+}
+
+fn ensure_apply_plan_fixture_execution_status_schema(connection: &Connection) -> AppResult<()> {
+    let _migration_sql = APPLY_PLAN_FIXTURE_EXECUTION_STATES_SCHEMA_SQL;
+    if !table_exists(connection, "apply_plan_runs")? {
+        return Ok(());
+    }
+
+    let run_table_sql: Option<String> = connection
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'apply_plan_runs'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(run_table_sql) = run_table_sql else {
+        return Ok(());
+    };
+    if run_table_sql.contains("'restore_failed'")
+        && run_table_sql.contains("applied_items >= 0")
+        && run_table_sql.contains("restored_items >= 0")
+    {
+        return Ok(());
+    }
+    if !connection.is_autocommit() {
+        return Err(AppError::Message(
+            "ApplyPlan fixture execution schema migration must run outside a transaction."
+                .to_owned(),
+        ));
+    }
+
+    let foreign_keys_enabled: i64 = connection
+        .pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    if foreign_keys_enabled != 0 {
+        connection.pragma_update(None, "foreign_keys", "OFF")?;
+        let foreign_keys_after_update: i64 =
+            connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+        if foreign_keys_after_update != 0 {
+            return Err(AppError::Message(
+                "ApplyPlan fixture execution schema migration could not disable foreign keys."
+                    .to_owned(),
+            ));
+        }
+    }
+
+    let migration_result =
+        connection.execute_batch(APPLY_PLAN_FIXTURE_EXECUTION_STATES_SCHEMA_SQL);
+    if migration_result.is_err() {
+        let _ = connection.execute_batch("ROLLBACK;");
+    }
+    let restore_foreign_keys_result = if foreign_keys_enabled != 0 {
+        connection.pragma_update(None, "foreign_keys", "ON")
+    } else {
+        Ok(())
+    };
+
+    migration_result?;
+    restore_foreign_keys_result?;
+    Ok(())
+}
+
+fn ensure_apply_plan_fixture_outcome_status_schema(connection: &Connection) -> AppResult<()> {
+    let _migration_sql = APPLY_PLAN_FIXTURE_OUTCOME_STATUSES_SCHEMA_SQL;
+    if !table_exists(connection, "apply_plan_results")?
+        || !table_exists(connection, "apply_plan_restore_entries")?
+    {
+        return Ok(());
+    }
+
+    let result_table_sql: Option<String> = connection
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'apply_plan_results'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let restore_table_sql: Option<String> = connection
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'apply_plan_restore_entries'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let (Some(result_table_sql), Some(restore_table_sql)) =
+        (result_table_sql, restore_table_sql)
+    else {
+        return Ok(());
+    };
+    if result_table_sql.contains("'restore_failed'")
+        && result_table_sql.contains("'pending'")
+        && restore_table_sql.contains("'restore_failed'")
+        && restore_table_sql.contains("'restoring'")
+    {
+        return Ok(());
+    }
+    if !connection.is_autocommit() {
+        return Err(AppError::Message(
+            "ApplyPlan fixture outcome schema migration must run outside a transaction."
+                .to_owned(),
+        ));
+    }
+
+    let foreign_keys_enabled: i64 = connection
+        .pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+    if foreign_keys_enabled != 0 {
+        connection.pragma_update(None, "foreign_keys", "OFF")?;
+        let foreign_keys_after_update: i64 =
+            connection.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+        if foreign_keys_after_update != 0 {
+            return Err(AppError::Message(
+                "ApplyPlan fixture outcome schema migration could not disable foreign keys."
+                    .to_owned(),
+            ));
+        }
+    }
+
+    let migration_result = connection.execute_batch(APPLY_PLAN_FIXTURE_OUTCOME_STATUSES_SCHEMA_SQL);
+    if migration_result.is_err() {
+        let _ = connection.execute_batch("ROLLBACK;");
+    }
+    let restore_foreign_keys_result = if foreign_keys_enabled != 0 {
+        connection.pragma_update(None, "foreign_keys", "ON")
+    } else {
+        Ok(())
+    };
+
+    migration_result?;
+    restore_foreign_keys_result?;
     Ok(())
 }
 
@@ -1350,6 +1513,8 @@ fn ensure_schema(connection: &Connection) -> AppResult<()> {
     ensure_apply_plan_context_snapshot_schema(connection)?;
     ensure_apply_plan_hash_provenance_schema(connection)?;
     ensure_apply_plan_preview_snapshot_schema(connection)?;
+    ensure_apply_plan_fixture_execution_status_schema(connection)?;
+    ensure_apply_plan_fixture_outcome_status_schema(connection)?;
 
     Ok(())
 }
@@ -1712,6 +1877,299 @@ mod tests {
                 .expect("index lookup");
             assert_eq!(count, 1, "missing index {index_name}");
         }
+    }
+
+    #[test]
+    fn initialize_upgrades_apply_plan_result_restore_outcome_statuses_preserving_legacy_rows() {
+        let mut connection = Connection::open_in_memory().expect("in-memory db");
+        connection
+            .execute_batch(schema::INITIAL_SCHEMA_SQL)
+            .expect("initial schema");
+        ensure_migration_table(&connection).expect("migration table");
+        ensure_apply_plan_schema(&connection).expect("ApplyPlan schema");
+        ensure_apply_plan_result_restore_schema(&connection).expect("legacy result schema");
+        ensure_apply_plan_context_snapshot_schema(&connection).expect("context snapshot schema");
+        ensure_apply_plan_hash_provenance_schema(&connection).expect("hash provenance schema");
+        ensure_apply_plan_preview_snapshot_schema(&connection).expect("preview snapshot schema");
+        ensure_apply_plan_fixture_execution_status_schema(&connection).expect("run lifecycle schema");
+
+        for (version, name) in [
+            (1_i64, "initial_schema"),
+            (2_i64, "add_rejected_at"),
+            (3_i64, "applyplan_persistence_foundation"),
+            (4_i64, "applyplan_result_restore_foundation"),
+            (5_i64, "applyplan_context_snapshots"),
+            (6_i64, "applyplan_hash_provenance_v1"),
+            (7_i64, "applyplan_preview_snapshots_v2"),
+            (8_i64, "applyplan_fixture_execution_states"),
+        ] {
+            connection
+                .execute(
+                    "INSERT OR REPLACE INTO schema_migrations (version, name) VALUES (?1, ?2)",
+                    params![version, name],
+                )
+                .expect("record legacy migration");
+        }
+
+        connection
+            .execute(
+                "INSERT INTO apply_plans (
+                    source_plan_kind, title, summary, status, would_touch_files,
+                    confirmation_required, backup_required, restore_available, total_items,
+                    applyable_items, blocked_items, review_only_items, caveats_json,
+                    created_at, updated_at
+                ) VALUES ('test', 'Legacy plan', 'Legacy DB-only row', 'draft', 0, 1, 1, 0, 2, 1, 1, 0, '[]', '2026-01-01', '2026-01-01')",
+                [],
+            )
+            .expect("insert legacy plan");
+        let plan_id = connection.last_insert_rowid();
+        connection
+            .execute(
+                "INSERT INTO apply_plan_runs (
+                    apply_plan_id, status, backup_strategy, total_items, applied_items,
+                    created_at, updated_at
+                ) VALUES (?1, 'applied', 'copy_backup_first', 2, 1, '2026-01-01', '2026-01-01')",
+                params![plan_id],
+            )
+            .expect("insert legacy run");
+        let run_id = connection.last_insert_rowid();
+        connection
+            .execute(
+                "INSERT INTO apply_plan_results (
+                    apply_plan_run_id, apply_plan_id, operation_kind, result_status, user_summary
+                ) VALUES (?1, ?2, 'legacy_fixture', 'pending_log', 'Legacy result row')",
+                params![run_id, plan_id],
+            )
+            .expect("insert legacy result");
+        let result_id = connection.last_insert_rowid();
+        connection
+            .execute(
+                "INSERT INTO apply_plan_restore_entries (
+                    apply_plan_run_id, apply_plan_result_id, apply_plan_id, original_source_path,
+                    operation_kind, operation_result_status, restore_status
+                ) VALUES (?1, ?2, ?3, 'fixture/source.package', 'legacy_fixture', 'pending_log', 'design_only')",
+                params![run_id, result_id, plan_id],
+            )
+            .expect("insert legacy restore entry");
+        let legacy_restore_id = connection.last_insert_rowid();
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+
+        initialize(&mut connection).expect("upgrade schema");
+
+        let migration_name: String = connection
+            .query_row(
+                "SELECT name FROM schema_migrations WHERE version = 9",
+                [],
+                |row| row.get(0),
+            )
+            .expect("v9 migration row");
+        assert_eq!(migration_name, "applyplan_fixture_outcome_statuses");
+
+        let legacy_result: (String, String) = connection
+            .query_row(
+                "SELECT result_status, user_summary FROM apply_plan_results WHERE id = ?1",
+                params![result_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("legacy result remains");
+        assert_eq!(legacy_result, ("pending_log".to_owned(), "Legacy result row".to_owned()));
+        let legacy_restore_status: String = connection
+            .query_row(
+                "SELECT restore_status FROM apply_plan_restore_entries WHERE id = ?1",
+                params![legacy_restore_id],
+                |row| row.get(0),
+            )
+            .expect("legacy restore entry remains");
+        assert_eq!(legacy_restore_status, "design_only");
+
+        for status in ["pending", "applied", "failed", "restored", "restore_failed"] {
+            connection
+                .execute(
+                    "INSERT INTO apply_plan_results (
+                        apply_plan_run_id, apply_plan_id, operation_kind, result_status, user_summary
+                    ) VALUES (?1, ?2, 'fixture_outcome', ?3, 'Recorded fixture result')",
+                    params![run_id, plan_id, status],
+                )
+                .unwrap_or_else(|error| panic!("result status {status} was rejected: {error}"));
+        }
+        for status in ["restoring", "restored", "restore_failed"] {
+            connection
+                .execute(
+                    "INSERT INTO apply_plan_restore_entries (
+                        apply_plan_run_id, apply_plan_result_id, apply_plan_id,
+                        original_source_path, operation_kind, operation_result_status, restore_status
+                    ) VALUES (?1, ?2, ?3, 'fixture/source.package', 'fixture_restore', 'applied', ?4)",
+                    params![run_id, result_id, plan_id, status],
+                )
+                .unwrap_or_else(|error| panic!("restore status {status} was rejected: {error}"));
+        }
+
+        let foreign_keys_enabled: i64 = connection
+            .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+            .expect("foreign key setting");
+        assert_eq!(foreign_keys_enabled, 1);
+        let foreign_key_violations: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_foreign_key_check",
+                [],
+                |row| row.get(0),
+            )
+            .expect("foreign key check");
+        assert_eq!(foreign_key_violations, 0);
+    }
+
+    #[test]
+    fn initialize_upgrades_apply_plan_execution_run_statuses_preserving_legacy_rows() {
+        let mut connection = Connection::open_in_memory().expect("in-memory db");
+        connection
+            .execute_batch(schema::INITIAL_SCHEMA_SQL)
+            .expect("initial schema");
+        ensure_migration_table(&connection).expect("migration table");
+        ensure_apply_plan_schema(&connection).expect("ApplyPlan schema");
+        ensure_apply_plan_result_restore_schema(&connection).expect("legacy result schema");
+        ensure_apply_plan_context_snapshot_schema(&connection).expect("context snapshot schema");
+        ensure_apply_plan_hash_provenance_schema(&connection).expect("hash provenance schema");
+        ensure_apply_plan_preview_snapshot_schema(&connection).expect("preview snapshot schema");
+
+        for (version, name) in [
+            (1_i64, "initial_schema"),
+            (2_i64, "add_rejected_at"),
+            (3_i64, "applyplan_persistence_foundation"),
+            (4_i64, "applyplan_result_restore_foundation"),
+            (5_i64, "applyplan_context_snapshots"),
+            (6_i64, "applyplan_hash_provenance_v1"),
+            (7_i64, "applyplan_preview_snapshots_v2"),
+        ] {
+            connection
+                .execute(
+                    "INSERT OR REPLACE INTO schema_migrations (version, name) VALUES (?1, ?2)",
+                    params![version, name],
+                )
+                .expect("record legacy migration");
+        }
+
+        connection
+            .execute(
+                "INSERT INTO apply_plans (
+                    source_plan_kind, title, summary, status, would_touch_files,
+                    confirmation_required, backup_required, restore_available, total_items,
+                    applyable_items, blocked_items, review_only_items, caveats_json,
+                    created_at, updated_at
+                ) VALUES ('test', 'Legacy plan', 'Legacy DB-only row', 'draft', 0, 1, 1, 0, 2, 0, 1, 1, '[]', '2026-01-01', '2026-01-01')",
+                [],
+            )
+            .expect("insert legacy plan");
+        let plan_id = connection.last_insert_rowid();
+        connection
+            .execute(
+                "INSERT INTO apply_plan_runs (
+                    apply_plan_id, status, backup_strategy, total_items, skipped_items,
+                    applied_items, failed_items, restored_items, summary, created_at, updated_at
+                ) VALUES (?1, 'draft_log', 'copy_backup_first', 2, 1, 0, 0, 0, 'legacy run', '2026-01-01', '2026-01-01')",
+                params![plan_id],
+            )
+            .expect("insert legacy run");
+        let run_id = connection.last_insert_rowid();
+        connection
+            .execute(
+                "INSERT INTO apply_plan_results (
+                    apply_plan_run_id, apply_plan_id, operation_kind, result_status, user_summary
+                ) VALUES (?1, ?2, 'legacy_preview', 'pending_log', 'Legacy result row')",
+                params![run_id, plan_id],
+            )
+            .expect("insert legacy result");
+        let result_id = connection.last_insert_rowid();
+        connection
+            .execute(
+                "INSERT INTO apply_plan_restore_entries (
+                    apply_plan_run_id, apply_plan_result_id, apply_plan_id, original_source_path,
+                    operation_kind, operation_result_status, restore_status
+                ) VALUES (?1, ?2, ?3, 'fixture/source.package', 'legacy_preview', 'blocked', 'design_only')",
+                params![run_id, result_id, plan_id],
+            )
+            .expect("insert legacy restore entry");
+
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .expect("enable foreign keys");
+        initialize(&mut connection).expect("upgrade schema");
+        let foreign_keys_enabled: i64 = connection
+            .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+            .expect("foreign key setting");
+        assert_eq!(foreign_keys_enabled, 1);
+
+        let migration_name: String = connection
+            .query_row(
+                "SELECT name FROM schema_migrations WHERE version = 8",
+                [],
+                |row| row.get(0),
+            )
+            .expect("v8 migration row");
+        assert_eq!(migration_name, "applyplan_fixture_execution_states");
+
+        let legacy_run: (String, i64, i64) = connection
+            .query_row(
+                "SELECT status, applied_items, restored_items FROM apply_plan_runs WHERE id = ?1",
+                params![run_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("legacy run remains");
+        assert_eq!(legacy_run, ("draft_log".to_owned(), 0, 0));
+
+        let legacy_result: (String, String) = connection
+            .query_row(
+                "SELECT result_status, user_summary FROM apply_plan_results WHERE id = ?1",
+                params![result_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("legacy result remains");
+        assert_eq!(
+            legacy_result,
+            ("pending_log".to_owned(), "Legacy result row".to_owned())
+        );
+
+        let legacy_restore: (String, String) = connection
+            .query_row(
+                "SELECT operation_result_status, restore_status FROM apply_plan_restore_entries WHERE apply_plan_result_id = ?1",
+                params![result_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("legacy restore entry remains");
+        assert_eq!(legacy_restore, ("blocked".to_owned(), "design_only".to_owned()));
+
+        for status in [
+            "confirmed",
+            "applying",
+            "applied",
+            "apply_failed",
+            "restoring",
+            "restored",
+            "restore_failed",
+        ] {
+            connection
+                .execute(
+                    "INSERT INTO apply_plan_runs (apply_plan_id, status, applied_items, restored_items)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![
+                        plan_id,
+                        status,
+                        if status == "applied" { 1_i64 } else { 0_i64 },
+                        if status == "restored" { 1_i64 } else { 0_i64 },
+                    ],
+                )
+                .unwrap_or_else(|error| panic!("run status {status} was rejected: {error}"));
+        }
+
+        let foreign_key_violations: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_foreign_key_check",
+                [],
+                |row| row.get(0),
+            )
+            .expect("foreign key check");
+        assert_eq!(foreign_key_violations, 0);
     }
 
     #[test]

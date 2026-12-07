@@ -70,34 +70,43 @@ function xpathString(value) {
 }
 
 async function findVisibleButton(driver, partialText, timeoutMs = 30000) {
-  const locator = By.xpath(`//button[contains(normalize-space(.), ${xpathString(partialText)})]`);
-  await driver.wait(until.elementLocated(locator), timeoutMs);
-  await driver.wait(async () => {
-    const elements = await driver.findElements(locator);
-    for (const element of elements) {
-      if (await element.isDisplayed()) {
-        return true;
+  // The ambient theme backdrop mutates inline styles every animation frame,
+  // and msedgedriver XPath lookups stall against that perpetual DOM churn.
+  // Resolve buttons with an in-page script query instead of a WebDriver
+  // locator; CSS/executeScript queries stay responsive under the same churn.
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const button = await driver.executeScript((needle) => {
+      const target = needle.toLowerCase();
+      for (const element of document.querySelectorAll("button")) {
+        const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (
+          text &&
+          text.toLowerCase().includes(target) &&
+          element.getClientRects().length > 0
+        ) {
+          return element;
+        }
       }
+      return null;
+    }, partialText);
+    if (button) {
+      return button;
     }
-    return false;
-  }, timeoutMs);
-  const elements = await driver.findElements(locator);
-  for (const element of elements) {
-    if (await element.isDisplayed()) {
-      return element;
-    }
+    await driver.sleep(250);
   }
   throw new Error(`Could not find a visible button containing "${partialText}".`);
 }
 
 async function clickButton(driver, partialText, timeoutMs = 30000) {
+  // findVisibleButton already proved the button is rendered and laid out;
+  // per-element WebDriver visibility polls stall against the backdrop churn.
   const button = await findVisibleButton(driver, partialText, timeoutMs);
-  await driver.wait(until.elementIsVisible(button), timeoutMs);
-  await driver.wait(until.elementIsEnabled(button), timeoutMs);
   try {
     await button.click();
   } catch (error) {
-    if (String(error).toLowerCase().includes("click intercepted")) {
+    const message = String(error).toLowerCase();
+    if (message.includes("click intercepted") || message.includes("not interactable")) {
       await driver.executeScript("arguments[0].click()", button);
       return;
     }
@@ -146,15 +155,25 @@ async function clickFirstVisibleButton(driver, labels, timeoutMs = 30000) {
 }
 
 async function tryClickVisibleButtonIfEnabled(driver, partialText) {
-  const locator = By.xpath(`//button[contains(normalize-space(.), ${xpathString(partialText)})]`);
-  const elements = await driver.findElements(locator);
-  for (const element of elements) {
-    if ((await element.isDisplayed()) && (await element.isEnabled())) {
-      await element.click();
-      return true;
+  // In-page query and click for the same reason as findVisibleButton:
+  // XPath lookups and per-element polls stall against the backdrop churn.
+  const clicked = await driver.executeScript((needle) => {
+    const target = needle.toLowerCase();
+    for (const element of document.querySelectorAll("button")) {
+      const text = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (
+        text &&
+        text.toLowerCase().includes(target) &&
+        !element.disabled &&
+        element.getClientRects().length > 0
+      ) {
+        element.click();
+        return true;
+      }
     }
-  }
-  return false;
+    return false;
+  }, partialText);
+  return clicked === true;
 }
 
 async function findVisibleTextElement(driver, partialText, timeoutMs = 30000) {
@@ -322,32 +341,38 @@ async function clickVisibleText(driver, partialText, timeoutMs = 30000) {
 }
 
 async function findVisibleQueueRow(driver, partialText, timeoutMs = 30000) {
-  const label = xpathString(partialText);
-  const locator = By.xpath(
-    `//*[contains(@class, 'downloads-item-row') and (self::button or @role='button')][.//strong[contains(normalize-space(.), ${label})]]`,
-  );
-  await driver.wait(until.elementLocated(locator), timeoutMs);
-  await driver.wait(async () => {
-    const rows = await driver.findElements(locator);
-    for (const row of rows) {
-      if (await row.isDisplayed()) {
-        return true;
+  // In-page query for the same reason as findVisibleButton: XPath lookups
+  // stall against the always-animating theme backdrop.
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const row = await driver.executeScript((needle) => {
+      const target = needle.toLowerCase();
+      for (const element of document.querySelectorAll(".downloads-item-row")) {
+        const isActivatable =
+          element.tagName === "BUTTON" || element.getAttribute("role") === "button";
+        if (!isActivatable) {
+          continue;
+        }
+        const matched = [...element.querySelectorAll("strong")].some((strong) =>
+          (strong.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase().includes(target),
+        );
+        if (matched && element.getClientRects().length > 0) {
+          return element;
+        }
       }
-    }
-    return false;
-  }, timeoutMs);
-  const rows = await driver.findElements(locator);
-  for (const row of rows) {
-    if (await row.isDisplayed()) {
+      return null;
+    }, partialText);
+    if (row) {
       return row;
     }
+    await driver.sleep(250);
   }
   throw new Error(`Could not find a visible inbox row named "${partialText}".`);
 }
 
 async function clickQueueRow(driver, partialText, timeoutMs = 30000) {
+  // findVisibleQueueRow already proved the row is rendered and laid out.
   const row = await findVisibleQueueRow(driver, partialText, timeoutMs);
-  await driver.wait(until.elementIsVisible(row), timeoutMs);
   await driver.executeScript(
     "arguments[0].scrollIntoView({ block: 'center', inline: 'nearest' })",
     row,
@@ -356,7 +381,11 @@ async function clickQueueRow(driver, partialText, timeoutMs = 30000) {
     await row.click();
   } catch (error) {
     const message = String(error).toLowerCase();
-    if (message.includes("click intercepted") || message.includes("not clickable")) {
+    if (
+      message.includes("click intercepted") ||
+      message.includes("not clickable") ||
+      message.includes("not interactable")
+    ) {
       await driver.executeScript("arguments[0].click()", row);
       return;
     }
@@ -568,30 +597,89 @@ async function waitForQueueItem(driver, partialText, timeoutMs = 90000) {
 }
 
 async function clickDownloadsLane(driver, laneLabel, timeoutMs = 30000) {
-  const locator = By.xpath(
-    `//div[@aria-label='Inbox review lanes' or @aria-label='Downloads lanes']//button[.//span[contains(normalize-space(.), ${xpathString(laneLabel)})]]`,
-  );
-  await driver.wait(until.elementLocated(locator), timeoutMs);
-  const button = await driver.findElement(locator);
-  await driver.executeScript(
-    "arguments[0].scrollIntoView({ block: 'center', inline: 'nearest' })",
-    button,
-  );
-  await button.click();
-  await waitForText(driver, laneLabel, timeoutMs);
+  // In-page query for the same reason as findVisibleButton: XPath lookups
+  // stall against the always-animating theme backdrop.
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const button = await driver.executeScript((needle) => {
+      const target = needle.toLowerCase();
+      const groups = document.querySelectorAll(
+        "[aria-label='Inbox review lanes'], [aria-label='Downloads lanes']",
+      );
+      for (const group of groups) {
+        for (const candidate of group.querySelectorAll("button")) {
+          const spanMatch = [...candidate.querySelectorAll("span")].some((span) =>
+            (span.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase().includes(target),
+          );
+          if (spanMatch && candidate.getClientRects().length > 0) {
+            return candidate;
+          }
+        }
+      }
+      return null;
+    }, laneLabel);
+    if (button) {
+      await driver.executeScript(
+        "arguments[0].scrollIntoView({ block: 'center', inline: 'nearest' })",
+        button,
+      );
+      try {
+        await button.click();
+      } catch (error) {
+        const message = String(error).toLowerCase();
+        if (message.includes("click intercepted") || message.includes("not interactable")) {
+          await driver.executeScript("arguments[0].click()", button);
+        } else {
+          throw error;
+        }
+      }
+      await waitForText(driver, laneLabel, timeoutMs);
+      return;
+    }
+    await driver.sleep(250);
+  }
+  throw new Error(`Could not find a visible downloads lane named "${laneLabel}".`);
 }
 
 async function clickUpdatesMode(driver, modeLabel, timeoutMs = 30000) {
-  const locator = By.xpath(
-    `//div[contains(@class, 'updates-mode-list')]//button[.//span[contains(normalize-space(.), ${xpathString(modeLabel)})]]`,
-  );
-  await driver.wait(until.elementLocated(locator), timeoutMs);
-  const button = await driver.findElement(locator);
-  await driver.executeScript(
-    "arguments[0].scrollIntoView({ block: 'center', inline: 'nearest' })",
-    button,
-  );
-  await button.click();
+  // In-page query for the same reason as findVisibleButton: XPath lookups
+  // stall against the always-animating theme backdrop.
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const button = await driver.executeScript((needle) => {
+      const target = needle.toLowerCase();
+      for (const list of document.querySelectorAll(".updates-mode-list")) {
+        for (const candidate of list.querySelectorAll("button")) {
+          const spanMatch = [...candidate.querySelectorAll("span")].some((span) =>
+            (span.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase().includes(target),
+          );
+          if (spanMatch && candidate.getClientRects().length > 0) {
+            return candidate;
+          }
+        }
+      }
+      return null;
+    }, modeLabel);
+    if (button) {
+      await driver.executeScript(
+        "arguments[0].scrollIntoView({ block: 'center', inline: 'nearest' })",
+        button,
+      );
+      try {
+        await button.click();
+      } catch (error) {
+        const message = String(error).toLowerCase();
+        if (message.includes("click intercepted") || message.includes("not interactable")) {
+          await driver.executeScript("arguments[0].click()", button);
+        } else {
+          throw error;
+        }
+      }
+      return;
+    }
+    await driver.sleep(250);
+  }
+  throw new Error(`Could not find a visible updates queue named "${modeLabel}".`);
 }
 
 async function clickSpecialQueueItem(driver) {
@@ -608,16 +696,23 @@ async function clickSpecialQueueItem(driver) {
     }
   }
 
-  const locator = By.xpath(
-    "//button[contains(normalize-space(.), 'Special setup') and contains(normalize-space(.), 'Ready')]",
-  );
-  await driver.wait(until.elementLocated(locator), 30000);
-  const items = await driver.findElements(locator);
-  for (const item of items) {
-    if (await item.isDisplayed()) {
-      await item.click();
-      return;
+  // In-page fallback query; the named-item path above already waited.
+  const fallback = await driver.executeScript(() => {
+    for (const element of document.querySelectorAll("button")) {
+      const text = (element.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (
+        text.includes("special setup") &&
+        text.includes("ready") &&
+        element.getClientRects().length > 0
+      ) {
+        return element;
+      }
     }
+    return null;
+  });
+  if (fallback) {
+    await fallback.click();
+    return;
   }
   throw new Error("Could not find a visible special-mod queue item.");
 }
@@ -636,16 +731,23 @@ async function clickBlockedQueueItem(driver) {
     }
   }
 
-  const locator = By.xpath(
-    "//button[contains(normalize-space(.), 'Blocked') and contains(normalize-space(.), 'Needs review')]",
-  );
-  await driver.wait(until.elementLocated(locator), 30000);
-  const items = await driver.findElements(locator);
-  for (const item of items) {
-    if (await item.isDisplayed()) {
-      await item.click();
-      return;
+  // In-page fallback query; the named-item path above already waited.
+  const fallback = await driver.executeScript(() => {
+    for (const element of document.querySelectorAll("button")) {
+      const text = (element.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (
+        text.includes("blocked") &&
+        text.includes("needs review") &&
+        element.getClientRects().length > 0
+      ) {
+        return element;
+      }
     }
+    return null;
+  });
+  if (fallback) {
+    await fallback.click();
+    return;
   }
   throw new Error("Could not find a visible blocked special-mod queue item.");
 }
@@ -697,7 +799,23 @@ async function verifyOlderVersionItem(driver, partialText) {
 
 async function openUpdatesWorkbench(driver, timeoutMs = 30000) {
   // UX plan U4: Updates is reached from the Health surface, not the sidebar.
-  await clickButton(driver, "Health", timeoutMs);
+  // A sidebar click issued while the Inbox is finishing a background refresh
+  // can land on a replaced rail node and never navigate, so verify the Health
+  // surface actually appeared and retry the click when it did not.
+  const startedAt = Date.now();
+  let onHealth = false;
+  while (!onHealth && Date.now() - startedAt < timeoutMs) {
+    await clickButton(driver, "Health", timeoutMs);
+    try {
+      await waitForText(driver, "What needs your eyes", 5000);
+      onHealth = true;
+    } catch {
+      await driver.sleep(500);
+    }
+  }
+  if (!onHealth) {
+    throw new Error("Could not open the Health surface from the sidebar.");
+  }
   await clickButton(driver, "Open Updates", timeoutMs);
 }
 
@@ -1012,6 +1130,9 @@ async function run() {
     await driver.executeScript("localStorage.setItem('simsuite:user-view', 'seasoned')");
     await driver.navigate().refresh();
     await waitForAnyText(driver, ["HOME", "MY MODS", "NEW STUFF", "SETTINGS"], 30000);
+    // Let React finish remounting after the refresh before the next click;
+    // clicking a pre-mount node races the re-render and never navigates.
+    await driver.sleep(900);
 
     await clickButton(driver, "New Stuff");
     await waitForText(driver, "New Stuff");

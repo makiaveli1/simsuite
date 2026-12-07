@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Screen, UiTheme } from "./types";
 
 export const easeStandard: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -244,56 +245,31 @@ export function getScreenFrameMotion(theme: UiTheme, screen: Screen) {
   };
 }
 
-export function getBackdropMotion(theme: UiTheme) {
+export function getBackdropMotion(theme: UiTheme): CSSProperties {
   const profile = THEME_MOTION[theme];
+  const pixels = (value: number) => `${value}px`;
+  const seconds = (value: number) => `${Number(value.toFixed(2))}s`;
 
   return {
-    orbAAnimate: {
-      x: [-Math.round(profile.orbADrift * 0.7), profile.orbADrift, -Math.round(profile.orbADrift * 0.55), -Math.round(profile.orbADrift * 0.7)],
-      y: [0, profile.orbVertical, -Math.round(profile.orbVertical * 0.5), 0],
-      scale: [1, 1.04, 0.985, 1],
-    },
-    orbATransition: {
-      duration: Number((profile.bandDuration - 2).toFixed(2)),
-      repeat: Number.POSITIVE_INFINITY,
-      ease: "easeInOut" as const,
-    },
-    orbBAnimate: {
-      x: [Math.round(profile.orbBDrift * 0.7), -profile.orbBDrift, Math.round(profile.orbBDrift * 0.5), Math.round(profile.orbBDrift * 0.7)],
-      y: [0, -Math.round(profile.orbVertical * 1.1), Math.round(profile.orbVertical * 0.66), 0],
-      scale: [1, 0.975, 1.05, 1],
-    },
-    orbBTransition: {
-      duration: Number((profile.bandDuration + 2).toFixed(2)),
-      repeat: Number.POSITIVE_INFINITY,
-      ease: "easeInOut" as const,
-    },
-    bandAnimate: {
-      x: ["-2%", "3%", "-1%", "-2%"],
-      rotate: profile.bandRotate,
-    },
-    bandTransition: {
-      duration: profile.bandDuration,
-      repeat: Number.POSITIVE_INFINITY,
-      ease: "easeInOut" as const,
-    },
-    pulseAnimate: {
-      opacity: [0.22, 0.42, 0.22],
-      scale: [1, profile.pulseScale, 1],
-    },
-    pulseTransition: {
-      duration: profile.pulseDuration,
-      repeat: Number.POSITIVE_INFINITY,
-      ease: "easeInOut" as const,
-    },
-    traceAnimate: {
-      x: ["-1%", "2.5%", "-0.5%", "-1%"],
-      opacity: [0.24, 0.54, 0.28, 0.24],
-    },
-    traceTransition: {
-      duration: Number((profile.bandDuration * 0.72).toFixed(2)),
-      repeat: Number.POSITIVE_INFINITY,
-      ease: "easeInOut" as const,
-    },
-  };
+    "--backdrop-orb-a-duration": seconds(profile.bandDuration - 2),
+    "--backdrop-orb-a-x-0": pixels(-Math.round(profile.orbADrift * 0.7)),
+    "--backdrop-orb-a-x-1": pixels(profile.orbADrift),
+    "--backdrop-orb-a-x-2": pixels(-Math.round(profile.orbADrift * 0.55)),
+    "--backdrop-orb-a-y-1": pixels(profile.orbVertical),
+    "--backdrop-orb-a-y-2": pixels(-Math.round(profile.orbVertical * 0.5)),
+    "--backdrop-orb-b-duration": seconds(profile.bandDuration + 2),
+    "--backdrop-orb-b-x-0": pixels(Math.round(profile.orbBDrift * 0.7)),
+    "--backdrop-orb-b-x-1": pixels(-profile.orbBDrift),
+    "--backdrop-orb-b-x-2": pixels(Math.round(profile.orbBDrift * 0.5)),
+    "--backdrop-orb-b-y-1": pixels(-Math.round(profile.orbVertical * 1.1)),
+    "--backdrop-orb-b-y-2": pixels(Math.round(profile.orbVertical * 0.66)),
+    "--backdrop-band-duration": seconds(profile.bandDuration),
+    "--backdrop-band-rotate-0": `${profile.bandRotate[0]}deg`,
+    "--backdrop-band-rotate-1": `${profile.bandRotate[1]}deg`,
+    "--backdrop-band-rotate-2": `${profile.bandRotate[2]}deg`,
+    "--backdrop-band-rotate-3": `${profile.bandRotate[3]}deg`,
+    "--backdrop-pulse-duration": seconds(profile.pulseDuration),
+    "--backdrop-pulse-scale": String(profile.pulseScale),
+    "--backdrop-trace-duration": seconds(profile.bandDuration * 0.72),
+  } as CSSProperties;
 }

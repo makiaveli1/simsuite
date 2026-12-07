@@ -114,6 +114,7 @@ export function LibraryTopStrip({
   onAtmosphereChange,
 }: LibraryTopStripProps) {
   const flags = libraryViewFlags(userView);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const filterButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstDrawerControlRef = useRef<HTMLSelectElement | null>(null);
   const previousDrawerOpenRef = useRef(drawerOpen);
@@ -168,6 +169,35 @@ export function LibraryTopStrip({
   };
 
   useEffect(() => {
+    function handleLibrarySearchShortcut(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        !(event.ctrlKey || event.metaKey) ||
+        event.key.toLowerCase() !== "f"
+      ) {
+        return;
+      }
+
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        target !== searchInputRef.current &&
+        target.closest("input, textarea, select, [contenteditable='true']")
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    }
+
+    window.addEventListener("keydown", handleLibrarySearchShortcut);
+    return () => window.removeEventListener("keydown", handleLibrarySearchShortcut);
+  }, []);
+
+  useEffect(() => {
     if (drawerOpen && !previousDrawerOpenRef.current) {
       firstDrawerControlRef.current?.focus();
     }
@@ -188,10 +218,13 @@ export function LibraryTopStrip({
           <div className="downloads-search-input">
             <Search size={14} strokeWidth={2} />
             <input
+              ref={searchInputRef}
               value={search}
               onChange={(event) => onSearchChange(event.target.value)}
               placeholder="Search name or creator"
               aria-label="Search library"
+              aria-keyshortcuts="Control+F Meta+F"
+              title="Focus My Mods search with Ctrl+F or Command+F"
             />
             {search ? (
               <button

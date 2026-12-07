@@ -1,18 +1,16 @@
-//! Read-only operation-set preview (backend-internal, no command surface).
+//! Read-only operation-set preview used by the registered review command.
 //!
-//! Evidence-first rule: this composes the validation preview with the dry-run
-//! preview and reduces them to the exact candidate operations a future Apply
-//! could attempt — then hashes that exact set. The hash binds preview rows
-//! only; it never authorizes file mutation, and both progression flags stay
-//! false. Ported from the PR29 operation-set proof slice without its
-//! persistence refactor, token command, executor, or UI: only backend
-//! preview plus hash.
+//! Evidence-first rule: this composes validation and dry-run output into the
+//! exact candidate operations a future Apply could attempt, then hashes those
+//! operations together with their move-eligibility bindings. The hash never
+//! authorizes file mutation, and both progression flags stay false.
 //!
-//! Candidates require ALL of: backend-generated provenance, a valid stored
-//! plan hash, an optional caller-supplied expected hash that matches, and a
-//! dry-run status of `CandidateAfterFutureSafetyGates` or
-//! `WouldRequireBackup`. Anything else yields zero operations and a `Blocked`
-//! status with an explanatory caveat. No database rows are written.
+//! Candidates require backend-generated provenance, a valid stored plan hash,
+//! a matching optional caller expectation, an eligible dry-run status, and
+//! `suggest_move` with deterministic or evidence-backed support. Other action
+//! kinds and weaker evidence stay excluded. No database rows are written.
+
+use std::collections::HashMap;
 
 use rusqlite::Connection;
 use serde_json::json;
@@ -28,19 +26,31 @@ use crate::{
         ApplyPlanDryRunActionPreview, ApplyPlanDryRunItem, ApplyPlanDryRunItemStatus,
         ApplyPlanOperationPreview, ApplyPlanOperationPreviewItem,
         ApplyPlanOperationPreviewStatus, ApplyPlanOperationPreviewSummary, LibrarySettings,
-        PreviewApplyPlanDryRunRequest, PreviewApplyPlanOperationsRequest,
+        PersistedApplyPlanItem, PreviewApplyPlanDryRunRequest, PreviewApplyPlanOperationsRequest,
         PreviewApplyPlanValidationRequest,
     },
 };
 
-pub const OPERATION_SET_HASH_VERSION: &str = "apply_plan_operation_set_v1";
+pub const OPERATION_SET_HASH_VERSION: &str = "apply_plan_operation_set_v2_move_eligibility";
 pub const OPERATION_SET_HASH_ALGORITHM: &str = apply_plan_provenance::PLAN_HASH_ALGORITHM;
+const MOVE_ELIGIBILITY_VERSION: &str = "apply_plan_move_eligibility_v1";
 
 pub fn preview_apply_plan_operations(
     connection: &Connection,
     settings: &LibrarySettings,
     request: PreviewApplyPlanOperationsRequest,
 ) -> AppResult<ApplyPlanOperationPreview> {
+    let plan = apply_plan_persistence::get_apply_plan(connection, request.plan_id)?.ok_or_else(|| {
+        crate::error::AppError::Message(format!(
+            "Saved ApplyPlan {} was not found.",
+            request.plan_id
+        ))
+    })?;
+    let plan_items_by_id: HashMap<i64, &PersistedApplyPlanItem> = plan
+        .items
+        .iter()
+        .map(|item| (item.id, item))
+        .collect();
     let validation = apply_plan_validation::preview_apply_plan_validation(
         connection,
         settings,
@@ -93,23 +103,48 @@ pub fn preview_apply_plan_operations(
         &mut caveats,
     );
 
+    let mut eligibility_bindings = Vec::new();
+    let mut ineligible_candidate_count = 0_i64;
     let operations = if backend_generated && plan_hash_check.is_valid && expected_plan_hash_matches
     {
         dry_run
             .items
             .iter()
-            .filter(|item| {
-                matches!(
+            .filter_map(|item| {
+                if !matches!(
                     item.dry_run_status,
                     ApplyPlanDryRunItemStatus::CandidateAfterFutureSafetyGates
                         | ApplyPlanDryRunItemStatus::WouldRequireBackup
-                )
+                ) {
+                    return None;
+                }
+                let Some(plan_item) = plan_items_by_id.get(&item.item_id).copied() else {
+                    ineligible_candidate_count += 1;
+                    return None;
+                };
+                if !is_move_operation_eligible(&plan_item.action_kind, &plan_item.evidence_level) {
+                    ineligible_candidate_count += 1;
+                    return None;
+                }
+                eligibility_bindings.push(json!({
+                    "itemId": plan_item.id,
+                    "actionKind": plan_item.action_kind,
+                    "evidenceLevel": plan_item.evidence_level,
+                }));
+                Some(operation_from_dry_run_item(item))
             })
-            .map(operation_from_dry_run_item)
             .collect()
     } else {
         Vec::new()
     };
+    if ineligible_candidate_count > 0 {
+        push_unique(
+            &mut caveats,
+            &format!(
+                "{ineligible_candidate_count} otherwise eligible dry-run item(s) were excluded because move-only eligibility requires SuggestMove and deterministic or evidence-backed support."
+            ),
+        );
+    }
 
     let summary = ApplyPlanOperationPreviewSummary {
         total_items: dry_run.summary.total_items,
@@ -130,6 +165,7 @@ pub fn preview_apply_plan_operations(
         request.plan_id,
         validation.plan_hash.as_deref(),
         &operations,
+        &eligibility_bindings,
     )?;
 
     Ok(ApplyPlanOperationPreview {
@@ -174,12 +210,15 @@ fn operation_set_hash(
     plan_id: i64,
     plan_hash: Option<&str>,
     operations: &[ApplyPlanOperationPreviewItem],
+    eligibility_bindings: &[serde_json::Value],
 ) -> AppResult<String> {
     let payload = json!({
         "operationSetHashVersion": OPERATION_SET_HASH_VERSION,
         "operationSetHashAlgorithm": OPERATION_SET_HASH_ALGORITHM,
+        "moveEligibilityVersion": MOVE_ELIGIBILITY_VERSION,
         "planId": plan_id,
         "planHash": plan_hash,
+        "moveEligibilityBindings": eligibility_bindings,
         "operations": operations,
         "readOnlyBoundary": {
             "canProceedToApply": false,
@@ -216,6 +255,11 @@ fn operation_action_preview(item: &ApplyPlanDryRunItem) -> ApplyPlanDryRunAction
     } else {
         item.action_preview.clone()
     }
+}
+
+fn is_move_operation_eligible(action_kind: &str, evidence_level: &str) -> bool {
+    action_kind == "suggest_move"
+        && matches!(evidence_level, "deterministic" | "evidence_backed")
 }
 
 fn push_unique(values: &mut Vec<String>, value: &str) {
@@ -364,6 +408,59 @@ mod tests {
     }
 
     #[test]
+    fn move_operation_eligibility_requires_move_action_and_supported_evidence() {
+        assert!(is_move_operation_eligible("suggest_move", "deterministic"));
+        assert!(is_move_operation_eligible("suggest_move", "evidence_backed"));
+
+        for (action_kind, evidence_level) in [
+            ("suggest_move", "heuristic"),
+            ("suggest_move", "review_only"),
+            ("suggest_group", "deterministic"),
+            ("suggest_review", "evidence_backed"),
+            ("leave_in_place", "deterministic"),
+            ("no_action", "deterministic"),
+            ("unknown_action", "deterministic"),
+        ] {
+            assert!(
+                !is_move_operation_eligible(action_kind, evidence_level),
+                "unexpectedly eligible: {action_kind}/{evidence_level}"
+            );
+        }
+    }
+
+    #[test]
+    fn operation_set_hash_binds_move_action_and_evidence_level() {
+        let operations = Vec::new();
+        let move_evidence = vec![serde_json::json!({
+            "itemId": 70,
+            "actionKind": "suggest_move",
+            "evidenceLevel": "deterministic"
+        })];
+        let changed_evidence = vec![serde_json::json!({
+            "itemId": 70,
+            "actionKind": "suggest_move",
+            "evidenceLevel": "heuristic"
+        })];
+        let changed_action = vec![serde_json::json!({
+            "itemId": 70,
+            "actionKind": "suggest_group",
+            "evidenceLevel": "deterministic"
+        })];
+
+        let move_hash = operation_set_hash(9, Some("plan-hash"), &operations, &move_evidence)
+            .expect("move hash");
+        let changed_evidence_hash =
+            operation_set_hash(9, Some("plan-hash"), &operations, &changed_evidence)
+                .expect("changed evidence hash");
+        let changed_action_hash =
+            operation_set_hash(9, Some("plan-hash"), &operations, &changed_action)
+                .expect("changed action hash");
+
+        assert_ne!(move_hash, changed_evidence_hash);
+        assert_ne!(move_hash, changed_action_hash);
+    }
+
+    #[test]
     fn backend_generated_valid_preview_returns_read_only_operation_candidates() {
         let temp = tempdir().expect("tempdir");
         let mods_root = temp.path().join("Mods");
@@ -405,7 +502,7 @@ mod tests {
         assert_eq!(preview.operation_set_hash_algorithm, "sha256");
         assert_eq!(
             preview.operation_set_hash_version,
-            "apply_plan_operation_set_v1"
+            "apply_plan_operation_set_v2_move_eligibility"
         );
         assert!(preview
             .caveats

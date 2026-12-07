@@ -18,14 +18,16 @@
 //! - every source, destination, and backup path must resolve under an existing
 //!   `fixture_root` directory (temporary test directories in practice);
 //! - backup-first: each file is copied to `backup_root` and hash-verified
-//!   before its move, and every verified backup gets a `design_only` restore
+//!   before its move, and every verified backup gets a `not_restored` restore
 //!   entry so there is always a path back;
 //! - moves stop at the first failure; completed operations keep their backups
 //!   and their result metadata, the failing operation records
 //!   `failed_before_change`;
-//! - result metadata uses only non-execution statuses (`pending_log`,
-//!   `failed_before_change`): these rows describe fixture rehearsal, never a
-//!   real Apply run.
+//! - result metadata records the observed outcome of each phase (`applied` for
+//!   the verified backup and for the verified move, `failed_before_change`
+//!   when an operation is refused before mutation) and carries the plan item
+//!   and execution paths whenever they are known, so every row is attributable
+//!   to a file. These rows describe fixture rehearsal, never a real Apply run.
 //!
 //! This module is `pub(crate)` and must never be registered as a Tauri
 //! command. There is deliberately no real-folder path here.
@@ -101,6 +103,28 @@ pub(crate) enum FixtureExecutorOutcome {
     },
 }
 
+/// Identity of the fixture operation being executed, kept together so the
+/// per-file log rows can name the plan item they belong to.
+#[derive(Debug, Clone, Copy)]
+struct OperationScope {
+    run_id: i64,
+    item_id: i64,
+    index: usize,
+}
+
+/// One result-log row. Bundled so every call site states exactly what is known
+/// about the operation it records.
+struct ResultLogEntry<'a> {
+    status: &'a str,
+    item_id: Option<i64>,
+    source: Option<&'a Path>,
+    destination: Option<&'a Path>,
+    backup: Option<&'a Path>,
+    error_code: Option<String>,
+    error_message: Option<String>,
+    summary: String,
+}
+
 pub(crate) fn run_fixture_executor_prototype(
     connection: &Connection,
     request: FixtureExecutorRequest,
@@ -174,27 +198,82 @@ pub(crate) fn run_fixture_executor_prototype(
         );
     }
 
+    let run_detail = crate::core::apply_plan_results::get_apply_plan_run_log(
+        connection,
+        request.run_id,
+    )?
+    .ok_or_else(|| AppError::Message("Fixture run disappeared before execution.".to_owned()))?;
+    crate::core::apply_plan_results::transition_apply_plan_run_status(
+        connection,
+        request.run_id,
+        ApplyPlanRunLogStatus::DraftLog,
+        ApplyPlanRunLogStatus::Confirmed,
+        run_detail.run.applied_items,
+        run_detail.run.failed_items,
+        run_detail.run.restored_items,
+    )?;
+    crate::core::apply_plan_results::transition_apply_plan_run_status(
+        connection,
+        request.run_id,
+        ApplyPlanRunLogStatus::Confirmed,
+        ApplyPlanRunLogStatus::Applying,
+        run_detail.run.applied_items,
+        run_detail.run.failed_items,
+        run_detail.run.restored_items,
+    )?;
+
     let mut completed = Vec::with_capacity(preview.operations.len());
     for (index, operation) in preview.operations.iter().enumerate() {
         let (Some(source), Some(destination)) = (
             operation.source_path.as_deref(),
             operation.destination_path.as_deref(),
         ) else {
+            let refusal_log = record_result(
+                connection,
+                request.run_id,
+                ResultLogEntry {
+                    status: "failed_before_change",
+                    item_id: Some(operation.item_id),
+                    source: None,
+                    destination: None,
+                    backup: None,
+                    error_code: Some("operation_paths_missing".to_owned()),
+                    error_message: Some(
+                        "An operation candidate is missing its paths; nothing further was moved."
+                            .to_owned(),
+                    ),
+                    summary: "Fixture move refused before change (operation_paths_missing). Earlier verified backups are retained."
+                        .to_owned(),
+                },
+            )
+            .ok();
+            crate::core::apply_plan_results::transition_apply_plan_run_status(
+                connection,
+                request.run_id,
+                ApplyPlanRunLogStatus::Applying,
+                ApplyPlanRunLogStatus::ApplyFailed,
+                completed.len() as i64,
+                run_detail.run.failed_items + 1,
+                run_detail.run.restored_items,
+            )?;
             return Ok(FixtureExecutorOutcome::Stopped {
                 completed,
                 error_code: "operation_paths_missing".to_owned(),
                 error_message: "An operation candidate is missing its paths; nothing further was moved.".to_owned(),
-                refusal_result_log_id: None,
+                refusal_result_log_id: refusal_log,
             });
         };
         match execute_one(
             connection,
-            request.run_id,
             &fixture_root,
             &backup_root,
             Path::new(source),
             Path::new(destination),
-            index,
+            OperationScope {
+                run_id: request.run_id,
+                item_id: operation.item_id,
+                index,
+            },
         ) {
             Ok(done) => completed.push(done),
             Err((code, message)) => {
@@ -209,6 +288,15 @@ pub(crate) fn run_fixture_executor_prototype(
                     ),
                 )
                 .ok();
+                crate::core::apply_plan_results::transition_apply_plan_run_status(
+                    connection,
+                    request.run_id,
+                    ApplyPlanRunLogStatus::Applying,
+                    ApplyPlanRunLogStatus::ApplyFailed,
+                    completed.len() as i64,
+                    run_detail.run.failed_items + 1,
+                    run_detail.run.restored_items,
+                )?;
                 return Ok(FixtureExecutorOutcome::Stopped {
                     completed,
                     error_code: code,
@@ -219,6 +307,15 @@ pub(crate) fn run_fixture_executor_prototype(
         }
     }
 
+    crate::core::apply_plan_results::transition_apply_plan_run_status(
+        connection,
+        request.run_id,
+        ApplyPlanRunLogStatus::Applying,
+        ApplyPlanRunLogStatus::Applied,
+        completed.len() as i64,
+        run_detail.run.failed_items,
+        run_detail.run.restored_items,
+    )?;
     Ok(FixtureExecutorOutcome::Executed { completed })
 }
 
@@ -259,7 +356,14 @@ fn load_token_binding(
             "Run owns no confirmation token.".to_owned(),
         ));
     };
-    if status != "draft_log" {
+    let used: bool = connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM apply_plan_results WHERE apply_plan_run_id = ?1)",
+            params![run_id],
+            |row| row.get(0),
+        )
+        .map_err(crate::error::AppError::from)?;
+    if status != "draft_log" && !used {
         return Err(crate::error::AppError::Message(
             "Confirmation token run is no longer in an issuable state.".to_owned(),
         ));
@@ -287,13 +391,6 @@ fn load_token_binding(
         .map_err(|_| {
             crate::error::AppError::Message("Token run timestamp is unreadable.".to_owned())
         })?;
-    let used: bool = connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM apply_plan_results WHERE apply_plan_run_id = ?1)",
-            params![run_id],
-            |row| row.get(0),
-        )
-        .map_err(crate::error::AppError::from)?;
     Ok(TokenBinding {
         token,
         used,
@@ -447,7 +544,7 @@ fn execute_one(
     let backup_log = record_result(
         connection,
         run_id,
-        "pending_log",
+        "applied",
         None,
         None,
         format!(
@@ -459,7 +556,7 @@ fn execute_one(
     let move_log = record_result(
         connection,
         run_id,
-        "pending_log",
+        "applied",
         None,
         None,
         format!(
@@ -654,8 +751,8 @@ fn record_restore(
             file_hash_before: Some(source_hash.to_owned()),
             file_size_before: Some(file_size as i64),
             operation_kind: OPERATION_KIND.to_owned(),
-            operation_result_status: "pending_log".to_owned(),
-            restore_status: "design_only".to_owned(),
+            operation_result_status: "applied".to_owned(),
+            restore_status: "not_restored".to_owned(),
             restore_error_code: None,
             restore_error_message: None,
         },
@@ -839,6 +936,18 @@ mod tests {
         assert!(done.backup_verified && done.move_verified);
         assert_eq!(fs::read(&done.destination_path).expect("moved"), b"package-bytes");
         assert_eq!(fs::read(&done.backup_path).expect("backup"), b"package-bytes");
+        let run_detail = crate::core::apply_plan_results::get_apply_plan_run_log(
+            &connection,
+            run.run_id,
+        )
+        .expect("run detail")
+        .expect("run exists");
+        assert_eq!(
+            run_detail.run.status,
+            crate::models::ApplyPlanRunLogStatus::Applied
+        );
+        assert_eq!(run_detail.run.applied_items, 1);
+        assert_eq!(run_detail.run.failed_items, 0);
 
         let logs = crate::core::apply_plan_results::list_apply_plan_result_logs(
             &connection,
@@ -847,7 +956,11 @@ mod tests {
             },
         )
         .expect("logs");
-        assert!(logs.iter().any(|log| log.operation_kind == OPERATION_KIND));
+        assert_eq!(logs.len(), 2);
+        assert!(logs.iter().all(|log| {
+            log.operation_kind == OPERATION_KIND
+                && log.result_status == crate::models::ApplyPlanResultLogStatus::Applied
+        }));
         let restores = crate::core::apply_plan_results::list_apply_plan_restore_entries(
             &connection,
             crate::models::ListApplyPlanRestoreEntriesRequest {
@@ -856,6 +969,14 @@ mod tests {
         )
         .expect("restores");
         assert_eq!(restores.len(), 1);
+        assert_eq!(
+            restores[0].operation_result_status,
+            crate::models::ApplyPlanResultLogStatus::Applied
+        );
+        assert_eq!(
+            restores[0].restore_status,
+            crate::models::ApplyPlanRestoreEntryStatus::NotRestored
+        );
     }
 
     #[test]
@@ -1026,6 +1147,14 @@ mod tests {
             panic!("expected full execution, got: {outcome:?}");
         };
         assert_eq!(completed.len(), 2);
+        let applied_run = crate::core::apply_plan_results::get_apply_plan_run_log(
+            &connection,
+            run.run_id,
+        )
+        .expect("run detail")
+        .expect("run exists");
+        assert_eq!(applied_run.run.status, crate::models::ApplyPlanRunLogStatus::Applied);
+        assert_eq!(applied_run.run.applied_items, 2);
 
         // Disaster: lose both moved files.
         for done in &completed {
@@ -1033,7 +1162,7 @@ mod tests {
         }
 
         // Restore each file from its recorded backup reference.
-        for done in &completed {
+        for (index, done) in completed.iter().enumerate() {
             let restored = run_fixture_restore_prototype(
                 &connection,
                 FixtureRestorePrototypeRequest {
@@ -1055,6 +1184,19 @@ mod tests {
             };
             assert!(success.restore_verified);
             assert_eq!(success.restored_hash, done.source_hash);
+            let run_detail = crate::core::apply_plan_results::get_apply_plan_run_log(
+                &connection,
+                run.run_id,
+            )
+            .expect("run detail")
+            .expect("run exists");
+            let expected_status = if index + 1 == completed.len() {
+                crate::models::ApplyPlanRunLogStatus::Restored
+            } else {
+                crate::models::ApplyPlanRunLogStatus::Restoring
+            };
+            assert_eq!(run_detail.run.status, expected_status);
+            assert_eq!(run_detail.run.restored_items, index as i64 + 1);
         }
 
         assert_eq!(
@@ -1073,6 +1215,133 @@ mod tests {
         )
         .expect("restores");
         assert_eq!(restores.len(), 4);
+        assert_eq!(
+            restores
+                .iter()
+                .filter(|entry| entry.restore_status == crate::models::ApplyPlanRestoreEntryStatus::Restored)
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn restored_fixture_entry_cannot_be_replayed_after_later_file_loss() {
+        use crate::core::apply_plan_backup_prototype::{
+            run_fixture_restore_prototype, FixtureRestorePrototypeOutcome,
+            FixtureRestorePrototypeRequest,
+        };
+
+        let temp = tempdir().expect("tempdir");
+        let mut connection = memory_connection();
+        let run = live_run(
+            &mut connection,
+            temp.path(),
+            &[("CAS", "one.package", b"one-bytes")],
+        );
+        let outcome = run_fixture_executor_prototype(&connection, executor_request(&run, current_secs()))
+            .expect("execute fixture run");
+        let FixtureExecutorOutcome::Executed { completed } = outcome else {
+            panic!("expected successful fixture apply, got: {outcome:?}");
+        };
+        let done = &completed[0];
+        fs::remove_file(&done.destination_path).expect("simulate file loss");
+
+        let restore_request = || FixtureRestorePrototypeRequest {
+            fixture_mode: true,
+            fixture_root: run.fixture_root.clone(),
+            backup_path: done.backup_path.clone(),
+            restore_target_path: done.destination_path.clone(),
+            apply_plan_id: run.plan_id,
+            apply_plan_item_id: None,
+            run_id: run.run_id,
+            result_id: Some(done.move_result_log_id),
+            restore_entry_id: Some(done.restore_entry_id),
+            operation_kind: "fixture_restore_prototype".to_owned(),
+        };
+        let restored = run_fixture_restore_prototype(&connection, restore_request())
+            .expect("restore fixture item");
+        assert!(matches!(restored, FixtureRestorePrototypeOutcome::Verified(_)));
+        let run_detail = crate::core::apply_plan_results::get_apply_plan_run_log(
+            &connection,
+            run.run_id,
+        )
+        .expect("run detail")
+        .expect("run exists");
+        assert_eq!(run_detail.run.status, crate::models::ApplyPlanRunLogStatus::Restored);
+        assert_eq!(run_detail.run.restored_items, 1);
+
+        fs::remove_file(&done.destination_path).expect("simulate later loss");
+        let duplicate_restore = run_fixture_restore_prototype(&connection, restore_request())
+            .expect_err("same restore entry must not be replayed");
+        assert!(duplicate_restore.to_string().contains("already been restored"));
+        assert!(!done.destination_path.exists());
+        let run_detail = crate::core::apply_plan_results::get_apply_plan_run_log(
+            &connection,
+            run.run_id,
+        )
+        .expect("run detail after duplicate refusal")
+        .expect("run exists");
+        assert_eq!(run_detail.run.status, crate::models::ApplyPlanRunLogStatus::Restored);
+        assert_eq!(run_detail.run.restored_items, 1);
+    }
+
+    #[test]
+    fn failed_fixture_restore_records_restore_failed_run_state() {
+        use crate::core::apply_plan_backup_prototype::{
+            run_fixture_restore_prototype, FixtureRestorePrototypeOutcome,
+            FixtureRestorePrototypeRequest,
+        };
+
+        let temp = tempdir().expect("tempdir");
+        let mut connection = memory_connection();
+        let run = live_run(
+            &mut connection,
+            temp.path(),
+            &[("CAS", "one.package", b"one-bytes")],
+        );
+        let outcome = run_fixture_executor_prototype(&connection, executor_request(&run, current_secs()))
+            .expect("execute fixture run");
+        let FixtureExecutorOutcome::Executed { completed } = outcome else {
+            panic!("expected successful fixture apply, got: {outcome:?}");
+        };
+        let done = &completed[0];
+
+        let restore = run_fixture_restore_prototype(
+            &connection,
+            FixtureRestorePrototypeRequest {
+                fixture_mode: true,
+                fixture_root: run.fixture_root.clone(),
+                backup_path: done.backup_path.clone(),
+                restore_target_path: done.destination_path.clone(),
+                apply_plan_id: run.plan_id,
+                apply_plan_item_id: None,
+                run_id: run.run_id,
+                result_id: Some(done.move_result_log_id),
+                restore_entry_id: Some(done.restore_entry_id),
+                operation_kind: "fixture_restore_prototype".to_owned(),
+            },
+        )
+        .expect("restore attempt");
+        let FixtureRestorePrototypeOutcome::FailedBeforeChange(failure) = restore else {
+            panic!("expected existing-target refusal, got: {restore:?}");
+        };
+        assert_eq!(failure.error_code, "restore_target_exists");
+
+        let run_detail = crate::core::apply_plan_results::get_apply_plan_run_log(
+            &connection,
+            run.run_id,
+        )
+        .expect("run detail")
+        .expect("run exists");
+        assert_eq!(run_detail.run.status, crate::models::ApplyPlanRunLogStatus::RestoreFailed);
+        assert_eq!(run_detail.run.restored_items, 0);
+        assert!(run_detail.results.iter().any(|result| {
+            result.result_status == crate::models::ApplyPlanResultLogStatus::RestoreFailed
+        }));
+        assert!(run_detail.restore_entries.iter().any(|entry| {
+            entry.id == done.restore_entry_id
+                && entry.restore_status == crate::models::ApplyPlanRestoreEntryStatus::RestoreFailed
+        }));
     }
 
     fn walk_files(dir: &Path) -> Vec<PathBuf> {
@@ -1147,6 +1416,18 @@ mod tests {
         };
         assert_eq!(completed.len(), 1, "stopped with gate: {error_code}");
         assert_eq!(error_code, "backup_exists");
+        let run_detail = crate::core::apply_plan_results::get_apply_plan_run_log(
+            &connection,
+            run.run_id,
+        )
+        .expect("run detail")
+        .expect("run exists");
+        assert_eq!(
+            run_detail.run.status,
+            crate::models::ApplyPlanRunLogStatus::ApplyFailed
+        );
+        assert_eq!(run_detail.run.applied_items, 1);
+        assert_eq!(run_detail.run.failed_items, 1);
         // The unblocked operation completed; the blocked one did not start.
         assert_eq!(
             completed[0].destination_path.to_string_lossy().to_string(),

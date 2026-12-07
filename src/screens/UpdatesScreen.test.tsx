@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { UiPreferencesProvider } from "../components/UiPreferencesContext";
 import { api } from "../lib/api";
 import type {
@@ -174,6 +174,22 @@ it("lets the source queue be filtered between possible matches and no-match item
 
   expect(await screen.findByText("alpha.package")).toBeInTheDocument();
   expect(screen.getByText("beta.package")).toBeInTheDocument();
+  expect(document.querySelector(".updates-rail .eyebrow")).not.toBeInTheDocument();
+  expect(document.querySelector(".updates-stage-header .eyebrow")).not.toBeInTheDocument();
+
+  const queues = screen.getByRole("group", { name: "Update queues" });
+  expect(
+    within(queues).getByRole("button", { name: /Needs source/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(
+    within(queues).getByRole("button", { name: /Watched/ }),
+  ).toHaveAttribute("aria-pressed", "false");
+  expect(
+    within(queues).getByRole("button", { name: /Attention needed/ }),
+  ).toHaveAttribute("aria-pressed", "false");
+  expect(
+    within(queues).getByRole("button", { name: /Reminder only/ }),
+  ).toHaveAttribute("aria-pressed", "false");
 
   fireEvent.click(screen.getAllByRole("button", { name: /^possible source$/i })[0]);
 
@@ -188,6 +204,12 @@ it("lets the source queue be filtered between possible matches and no-match item
     expect(screen.queryAllByText("alpha.package")).toHaveLength(0);
     expect(screen.getAllByText("beta.package").length).toBeGreaterThan(0);
   });
+
+  const setupButton = within(queues).getByRole("button", { name: /Needs source/ });
+  const watchedButton = within(queues).getByRole("button", { name: /Watched/ });
+  fireEvent.click(watchedButton);
+  expect(watchedButton).toHaveAttribute("aria-pressed", "true");
+  expect(setupButton).toHaveAttribute("aria-pressed", "false");
 });
 
 it("moves a saved setup item into the watching lane when the saved page supports explicit checks", async () => {

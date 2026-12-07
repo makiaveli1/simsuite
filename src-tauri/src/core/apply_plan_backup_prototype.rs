@@ -13,7 +13,8 @@ use crate::{
     core::apply_plan_results,
     error::{AppError, AppResult},
     models::{
-        PersistedApplyPlanRestoreEntry, RecordApplyPlanRestoreEntryRequest,
+        ApplyPlanRestoreEntryStatus, ApplyPlanResultLogStatus, ApplyPlanRunLogStatus,
+        PersistedApplyPlanRestoreEntry, PersistedApplyPlanRun, RecordApplyPlanRestoreEntryRequest,
         RecordApplyPlanResultLogRequest,
     },
 };
@@ -228,7 +229,7 @@ pub(crate) fn run_fixture_backup_prototype(
             file_size_before: Some(source_size as i64),
             operation_kind,
             operation_result_status: "pending_log".to_owned(),
-            restore_status: "design_only".to_owned(),
+            restore_status: "not_restored".to_owned(),
             restore_error_code: None,
             restore_error_message: None,
         },
@@ -265,6 +266,29 @@ pub(crate) fn run_fixture_restore_prototype(
     })?;
     let source_restore_entry =
         load_scoped_restore_entry(connection, &request, source_restore_entry_id)?;
+    match source_restore_entry.restore_status.clone() {
+        ApplyPlanRestoreEntryStatus::NotRestored => {}
+        ApplyPlanRestoreEntryStatus::Restoring => {
+            return Err(AppError::Message(
+                "This restore entry is already being restored.".to_owned(),
+            ));
+        }
+        ApplyPlanRestoreEntryStatus::Restored => {
+            return Err(AppError::Message(
+                "This restore entry has already been restored in the requested run.".to_owned(),
+            ));
+        }
+        ApplyPlanRestoreEntryStatus::RestoreFailed => {
+            return Err(AppError::Message(
+                "This restore entry previously failed in the requested run.".to_owned(),
+            ));
+        }
+        ApplyPlanRestoreEntryStatus::NotAvailable | ApplyPlanRestoreEntryStatus::DesignOnly => {
+            return Err(AppError::Message(
+                "This restore entry is not available for fixture restoration.".to_owned(),
+            ));
+        }
+    }
 
     let fixture_root = canonicalize_existing_dir(&request.fixture_root, "fixtureRoot")?;
     let backup_path = resolve_fixture_candidate(&request.backup_path, "backupPath")?;
@@ -287,7 +311,28 @@ pub(crate) fn run_fixture_restore_prototype(
     let restore_target_path =
         resolve_fixture_candidate(&request.restore_target_path, "restoreTargetPath")?;
     ensure_under_root(&restore_target_path, &fixture_root, "restoreTargetPath")?;
+    if fixture_restore_already_recorded(
+        connection,
+        request.run_id,
+        &operation_kind,
+        &backup_path,
+        &restore_target_path,
+    )? {
+        return Err(AppError::Message(
+            "This restore entry has already been restored in the requested run.".to_owned(),
+        ));
+    }
 
+    let lifecycle_run = begin_fixture_restore_lifecycle(connection, request.run_id)?;
+    apply_plan_results::transition_apply_plan_restore_entry_status(
+        connection,
+        request.run_id,
+        source_restore_entry_id,
+        ApplyPlanRestoreEntryStatus::NotRestored,
+        ApplyPlanRestoreEntryStatus::Restoring,
+        None,
+        None,
+    )?;
     let backup_metadata = match fs::metadata(&backup_path) {
         Ok(metadata) if metadata.is_file() => metadata,
         Ok(_) => {
@@ -380,7 +425,7 @@ pub(crate) fn run_fixture_restore_prototype(
             apply_plan_run_id: request.run_id,
             apply_plan_item_id: request.apply_plan_item_id,
             operation_kind: operation_kind.clone(),
-            result_status: "pending_log".to_owned(),
+            result_status: "restored".to_owned(),
             source_path_at_execution: Some(backup_path.to_string_lossy().to_string()),
             destination_path_at_execution: Some(restore_target_path.to_string_lossy().to_string()),
             backup_path: Some(backup_path.to_string_lossy().to_string()),
@@ -401,12 +446,39 @@ pub(crate) fn run_fixture_restore_prototype(
             file_hash_before: Some(backup_hash.clone()),
             file_size_before: Some(backup_size as i64),
             operation_kind,
-            operation_result_status: "pending_log".to_owned(),
-            restore_status: "design_only".to_owned(),
+            operation_result_status: "restored".to_owned(),
+            restore_status: "restored".to_owned(),
             restore_error_code: None,
             restore_error_message: None,
         },
     )?;
+    apply_plan_results::transition_apply_plan_restore_entry_status(
+        connection,
+        request.run_id,
+        source_restore_entry_id,
+        ApplyPlanRestoreEntryStatus::Restoring,
+        ApplyPlanRestoreEntryStatus::Restored,
+        None,
+        None,
+    )?;
+
+    if let Some(run) = lifecycle_run {
+        let restored_items = run.restored_items + 1;
+        let next_status = if restored_items == run.applied_items {
+            ApplyPlanRunLogStatus::Restored
+        } else {
+            ApplyPlanRunLogStatus::Restoring
+        };
+        apply_plan_results::transition_apply_plan_run_status(
+            connection,
+            request.run_id,
+            ApplyPlanRunLogStatus::Restoring,
+            next_status,
+            run.applied_items,
+            run.failed_items,
+            restored_items,
+        )?;
+    }
 
     Ok(FixtureRestorePrototypeOutcome::Verified(
         FixtureRestorePrototypeSuccess {
@@ -472,7 +544,7 @@ fn record_restore_failed_before_change(
             apply_plan_run_id: request.run_id,
             apply_plan_item_id: request.apply_plan_item_id,
             operation_kind: operation_kind.to_owned(),
-            result_status: "failed_before_change".to_owned(),
+            result_status: "restore_failed".to_owned(),
             source_path_at_execution: Some(backup_path.to_string_lossy().to_string()),
             destination_path_at_execution: Some(restore_target_path.to_string_lossy().to_string()),
             backup_path: Some(backup_path.to_string_lossy().to_string()),
@@ -481,6 +553,33 @@ fn record_restore_failed_before_change(
             user_summary: format!("{error_message} No user files changed."),
         },
     )?;
+
+    let restore_entry_id = request.restore_entry_id.ok_or_else(|| {
+        AppError::Message("Fixture restore failure requires a restoreEntryId.".to_owned())
+    })?;
+    apply_plan_results::transition_apply_plan_restore_entry_status(
+        connection,
+        request.run_id,
+        restore_entry_id,
+        ApplyPlanRestoreEntryStatus::Restoring,
+        ApplyPlanRestoreEntryStatus::RestoreFailed,
+        Some(error_code),
+        Some(error_message),
+    )?;
+
+    let run = apply_plan_results::get_apply_plan_run_log(connection, request.run_id)?
+        .ok_or_else(|| AppError::Message(format!("ApplyPlan run log {} was not found.", request.run_id)))?;
+    if run.run.status == ApplyPlanRunLogStatus::Restoring {
+        apply_plan_results::transition_apply_plan_run_status(
+            connection,
+            request.run_id,
+            ApplyPlanRunLogStatus::Restoring,
+            ApplyPlanRunLogStatus::RestoreFailed,
+            run.run.applied_items,
+            run.run.failed_items,
+            run.run.restored_items,
+        )?;
+    }
 
     Ok(FixtureRestorePrototypeOutcome::FailedBeforeChange(
         FixtureRestorePrototypeFailure {
@@ -505,6 +604,67 @@ fn ensure_run_matches_plan(
         ));
     }
     Ok(())
+}
+
+fn fixture_restore_already_recorded(
+    connection: &Connection,
+    run_id: i64,
+    operation_kind: &str,
+    backup_path: &Path,
+    restore_target_path: &Path,
+) -> AppResult<bool> {
+    let results = apply_plan_results::list_apply_plan_result_logs(
+        connection,
+        crate::models::ListApplyPlanResultLogsRequest {
+            apply_plan_run_id: run_id,
+        },
+    )?;
+    let backup_path = backup_path.to_string_lossy();
+    let restore_target_path = restore_target_path.to_string_lossy();
+    Ok(results.iter().any(|result| {
+        result.operation_kind == operation_kind
+            && result.result_status == ApplyPlanResultLogStatus::PendingLog
+            && result.source_path_at_execution.as_deref() == Some(backup_path.as_ref())
+            && result.destination_path_at_execution.as_deref()
+                == Some(restore_target_path.as_ref())
+    }))
+}
+
+fn begin_fixture_restore_lifecycle(
+    connection: &Connection,
+    run_id: i64,
+) -> AppResult<Option<PersistedApplyPlanRun>> {
+    let detail = apply_plan_results::get_apply_plan_run_log(connection, run_id)?
+        .ok_or_else(|| AppError::Message(format!("ApplyPlan run log {run_id} was not found.")))?;
+
+    match detail.run.status.clone() {
+        ApplyPlanRunLogStatus::Applied | ApplyPlanRunLogStatus::ApplyFailed => {
+            Ok(Some(apply_plan_results::transition_apply_plan_run_status(
+                connection,
+                run_id,
+                detail.run.status,
+                ApplyPlanRunLogStatus::Restoring,
+                detail.run.applied_items,
+                detail.run.failed_items,
+                detail.run.restored_items,
+            )?))
+        }
+        ApplyPlanRunLogStatus::Restoring
+            if detail.run.applied_items > detail.run.restored_items =>
+        {
+            Ok(Some(detail.run))
+        }
+        ApplyPlanRunLogStatus::DraftLog => Ok(None),
+        ApplyPlanRunLogStatus::Restored => Err(AppError::Message(
+            "Fixture Restore is already complete for this ApplyPlan run.".to_owned(),
+        )),
+        ApplyPlanRunLogStatus::RestoreFailed => Err(AppError::Message(
+            "Fixture Restore previously failed for this ApplyPlan run.".to_owned(),
+        )),
+        _ => Err(AppError::Message(
+            "Fixture Restore requires a completed or failed ApplyPlan run.".to_owned(),
+        )),
+    }
 }
 
 fn load_scoped_restore_entry(
@@ -907,7 +1067,7 @@ mod tests {
         assert_eq!(entries_after_backup[0].id, backup_success.restore_entry_id);
         assert_eq!(
             entries_after_backup[0].restore_status,
-            ApplyPlanRestoreEntryStatus::DesignOnly
+            ApplyPlanRestoreEntryStatus::NotRestored
         );
         assert_eq!(
             entries_after_backup[0].operation_result_status,
@@ -969,7 +1129,7 @@ mod tests {
             .expect("restore result");
         assert_eq!(
             restore_result.result_status,
-            ApplyPlanResultLogStatus::PendingLog
+            ApplyPlanResultLogStatus::Restored
         );
         assert_eq!(restore_result.apply_plan_id, plan_id);
         assert_eq!(restore_result.apply_plan_item_id, Some(item_id));
@@ -988,11 +1148,11 @@ mod tests {
             .expect("restore proof entry");
         assert_eq!(
             restore_entry.restore_status,
-            ApplyPlanRestoreEntryStatus::DesignOnly
+            ApplyPlanRestoreEntryStatus::Restored
         );
         assert_eq!(
             restore_entry.operation_result_status,
-            ApplyPlanResultLogStatus::PendingLog
+            ApplyPlanResultLogStatus::Restored
         );
         assert_eq!(restore_entry.apply_plan_id, plan_id);
         assert_eq!(restore_entry.apply_plan_item_id, Some(item_id));
@@ -1027,14 +1187,7 @@ mod tests {
             .expect("query result statuses")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect result statuses");
-        for forbidden in [
-            "applied",
-            "restored",
-            "moved",
-            "copied",
-            "restore_complete",
-            "apply_complete",
-        ] {
+        for forbidden in ["moved", "copied", "restore_complete", "apply_complete"] {
             assert!(
                 !result_statuses.iter().any(|status| status == forbidden),
                 "fixture proof must not record result status {forbidden}"
@@ -1048,14 +1201,7 @@ mod tests {
             .expect("query restore statuses")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect restore statuses");
-        for forbidden in [
-            "applied",
-            "restored",
-            "moved",
-            "copied",
-            "restore_complete",
-            "apply_complete",
-        ] {
+        for forbidden in ["moved", "copied", "restore_complete", "apply_complete"] {
             assert!(
                 !restore_statuses.iter().any(|status| status == forbidden),
                 "fixture proof must not record restore status {forbidden}"
@@ -1137,7 +1283,7 @@ mod tests {
         assert_eq!(entries[0].id, success.restore_entry_id);
         assert_eq!(
             entries[0].restore_status,
-            ApplyPlanRestoreEntryStatus::DesignOnly
+            ApplyPlanRestoreEntryStatus::NotRestored
         );
         assert_eq!(
             entries[0].operation_result_status,
@@ -1509,11 +1655,20 @@ mod tests {
         )
         .expect("results");
         assert_eq!(results.len(), 2);
+        let backup_result = results
+            .iter()
+            .find(|result| result.id == chain.backup_result_id)
+            .expect("backup result");
+        let restore_result = results
+            .iter()
+            .find(|result| result.id == chain.restore_result_id)
+            .expect("restore result");
+        assert_eq!(backup_result.result_status, ApplyPlanResultLogStatus::PendingLog);
+        assert_eq!(restore_result.result_status, ApplyPlanResultLogStatus::Restored);
         assert!(results.iter().all(|result| {
             result.apply_plan_id == chain.plan_id
                 && result.apply_plan_item_id == Some(chain.item_id)
                 && result.apply_plan_run_id == chain.run_id
-                && result.result_status == ApplyPlanResultLogStatus::PendingLog
         }));
 
         let entries = list_apply_plan_restore_entries(
@@ -1528,9 +1683,16 @@ mod tests {
             entry.apply_plan_id == chain.plan_id
                 && entry.apply_plan_item_id == Some(chain.item_id)
                 && entry.apply_plan_run_id == chain.run_id
-                && entry.restore_status == ApplyPlanRestoreEntryStatus::DesignOnly
-                && entry.operation_result_status == ApplyPlanResultLogStatus::PendingLog
+                && entry.restore_status == ApplyPlanRestoreEntryStatus::Restored
         }));
+        assert_eq!(
+            entries
+                .iter()
+                .find(|entry| entry.id == chain.restore_entry_id)
+                .expect("restore outcome entry")
+                .operation_result_status,
+            ApplyPlanResultLogStatus::Restored
+        );
         assert_no_unsafe_fixture_statuses(&connection);
     }
 
@@ -1764,7 +1926,7 @@ mod tests {
             .expect("restore result");
         assert_eq!(
             restore_result.result_status,
-            ApplyPlanResultLogStatus::PendingLog
+            ApplyPlanResultLogStatus::Restored
         );
         assert_eq!(restore_result.user_summary, RESTORE_SUCCESS_SUMMARY);
         let restored_path_string = success.restored_path.to_string_lossy().to_string();
@@ -1787,11 +1949,11 @@ mod tests {
             .expect("new restore entry");
         assert_eq!(
             restore_entry.restore_status,
-            ApplyPlanRestoreEntryStatus::DesignOnly
+            ApplyPlanRestoreEntryStatus::Restored
         );
         assert_eq!(
             restore_entry.operation_result_status,
-            ApplyPlanResultLogStatus::PendingLog
+            ApplyPlanResultLogStatus::Restored
         );
         assert_eq!(
             restore_entry.destination_path_at_execution.as_deref(),
@@ -1844,7 +2006,7 @@ mod tests {
                 file_size_before: None,
                 operation_kind: "fixture_backup_prototype".to_owned(),
                 operation_result_status: "pending_log".to_owned(),
-                restore_status: "design_only".to_owned(),
+                restore_status: "not_restored".to_owned(),
                 restore_error_code: None,
                 restore_error_message: None,
             },
@@ -1887,7 +2049,7 @@ mod tests {
                 .find(|result| result.id == failure.result_log_id)
                 .expect("failure result")
                 .result_status,
-            ApplyPlanResultLogStatus::FailedBeforeChange
+            ApplyPlanResultLogStatus::RestoreFailed
         );
         let entries = list_apply_plan_restore_entries(
             &connection,
@@ -1897,6 +2059,11 @@ mod tests {
         )
         .expect("restore entries");
         assert_eq!(entries.len(), 1);
+        assert_eq!(
+            entries[0].restore_status,
+            ApplyPlanRestoreEntryStatus::RestoreFailed
+        );
+        assert_eq!(entries[0].restore_error_code.as_deref(), Some("backup_missing"));
     }
 
     #[test]
@@ -2141,7 +2308,7 @@ mod tests {
                 file_size_before: Some(123456),
                 operation_kind: "fixture_backup_prototype".to_owned(),
                 operation_result_status: "pending_log".to_owned(),
-                restore_status: "design_only".to_owned(),
+                restore_status: "not_restored".to_owned(),
                 restore_error_code: None,
                 restore_error_message: None,
             },
@@ -2171,7 +2338,7 @@ mod tests {
     }
 
     #[test]
-    fn fixture_restore_does_not_record_applied_restored_moved_or_copied_statuses() {
+    fn fixture_restore_records_observed_restored_statuses() {
         let connection = memory_connection();
         let (
             temp,
@@ -2209,12 +2376,8 @@ mod tests {
             .expect("query results")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect results");
-        for forbidden in ["applied", "moved", "copied"] {
-            assert!(
-                !result_statuses.iter().any(|status| status == forbidden),
-                "fixture restore must not record {forbidden}"
-            );
-        }
+        assert!(result_statuses.iter().any(|status| status == "restored"));
+        assert!(!result_statuses.iter().any(|status| status == "moved" || status == "copied"));
 
         let restore_statuses: Vec<String> = connection
             .prepare("SELECT restore_status FROM apply_plan_restore_entries")
@@ -2223,7 +2386,7 @@ mod tests {
             .expect("query restore")
             .collect::<Result<Vec<_>, _>>()
             .expect("collect restore");
-        assert!(!restore_statuses.iter().any(|status| status == "restored"));
+        assert_eq!(restore_statuses, vec!["restored", "restored"]);
     }
 
     #[test]
